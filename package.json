@@ -1,0 +1,110 @@
+{
+  "name": "everythingpdf",
+  "productName": "EverythingPDF",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Semnează documente PDF local, fără internet",
+  "main": "main.js",
+  "author": "EverythingPDF",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node scripts/vendor.js",
+    "vendor": "node scripts/vendor.js",
+    "start": "electron .",
+    "icon": "electron scripts/icon.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:win-zip": "electron-builder --win zip --x64 --arm64 -c.win.artifactName=EverythingPDF-${version}-Windows-${arch}-portabil.${ext}",
+    "dist": "electron-builder --mac --win"
+  },
+  "devDependencies": {
+    "@fontsource/alex-brush": "^5.3.0",
+    "@fontsource/allura": "^5.3.0",
+    "@fontsource/dancing-script": "^5.3.0",
+    "@fontsource/great-vibes": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/ms-madi": "^5.3.0",
+    "@fontsource/parisienne": "^5.3.0",
+    "@fontsource/pinyon-script": "^5.3.0",
+    "@fontsource/sacramento": "^5.3.0",
+    "@fontsource/whisper": "^5.3.0",
+    "@fontsource/yellowtail": "^5.3.0",
+    "docx-preview": "^0.3.7",
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0",
+    "fflate": "^0.8.3",
+    "jszip": "^3.10.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^3.11.174"
+  },
+  "build": {
+    "appId": "ro.everythingpdf.app",
+    "productName": "EverythingPDF",
+    "copyright": "© 2026",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*"
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "Document PDF",
+        "description": "Document PDF",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/pdf"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "EverythingPDF-${version}-Mac.${ext}",
+      "executableName": "EverythingPDF"
+    },
+    "dmg": {
+      "title": "EverythingPDF"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "EverythingPDF-${version}-Windows-${arch}-Setup.${ext}",
+      "executableName": "EverythingPDF"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "EverythingPDF",
+      "language": "1048",
+      "installerLanguages": [
+        "ro_RO"
+      ],
+      "multiLanguageInstaller": false
+    }
+  }
+}
