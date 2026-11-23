@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "description": "Semnează documente PDF local, fără internet",
   "main": "main.js",
@@ -14,7 +14,7 @@
     "icon": "electron scripts/icon.js",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
-    "dist:win-zip": "electron-builder --win zip --x64 --arm64 -c.win.artifactName=EverythingPDF-${version}-Windows-${arch}-portabil.${ext}",
+    "dist:win-zip": "electron-builder --win zip --x64 --arm64 '-c.win.artifactName=EverythingPDF-${version}-Windows-${arch}-portabil.${ext}'",
     "dist": "electron-builder --mac --win",
     "app:install": "node scripts/install-mac.js"
   },

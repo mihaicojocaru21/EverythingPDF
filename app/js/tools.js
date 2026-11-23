@@ -715,7 +715,7 @@ const Tools = (() => {
   /* ================= MERGE (home view) ================= */
   let merge = [], mergeId = 0;
   async function thumbOf(bytes) {
-    const d = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    const d = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix);
     try {
       const p = await d.getPage(1), b = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: 260 / Math.max(b.width, b.height) });
       const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);

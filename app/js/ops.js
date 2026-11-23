@@ -347,7 +347,7 @@ const PDFOps = (() => {
   /* ---------- redaction: pages with redactions are re-drawn as images so hidden text is really gone ---------- */
   async function redact(bytes, boxesByPage, dpi = 200, onProgress) {
     const pdf = await load(bytes);
-    const js = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    const js = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix);
     const k = dpi / 72, entries = [...boxesByPage.entries()].filter(([, b]) => b.length);
     const redacted = new Map();
     for (let n = 0; n < entries.length; n++) {

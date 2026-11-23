@@ -121,7 +121,7 @@ const PdfToWord = (() => {
 
   /** mode: 'text' (editable) or 'image' (every page as a picture, looks identical) */
   async function convert(bytes, { mode = 'text', onProgress } = {}) {
-    const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix);
     const n = doc.numPages, pages = [];
     for (let i = 1; i <= n; i++) { const page = await doc.getPage(i); pages.push({ page, ...(await readPage(page)) }); onProgress?.(i / n * 0.4); }
     const all = pages.flatMap(p => p.items);

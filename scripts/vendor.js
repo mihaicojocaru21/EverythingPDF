@@ -5,7 +5,18 @@ const out = path.join(root, 'app', 'vendor');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
 fs.copyFileSync(nm('pdfjs-dist/build/pdf.min.js'), path.join(out, 'pdf.min.js'));
-fs.copyFileSync(nm('pdfjs-dist/build/pdf.worker.min.js'), path.join(out, 'pdf.worker.min.js'));
+// pdf.js worker, patched: some generators write the ToUnicode table byte-swapped (UTF-16LE), so "8416 KELSO"
+// would copy as "㠀㐀㄀㘀 䬀䔀䰀匀伀" and the zeros (swapped into U+3000, a space) would vanish. Swap such tables back.
+{
+  const ANCHOR = 'class ToUnicodeMap{constructor(e=[]){this._map=e}';
+  const FIX = 'class ToUnicodeMap{constructor(e=[]){this._map=e;' +
+    'const w=c=>c>255&&(c&255)===0&&((c>>8)>=32&&(c>>8)<127||(c>>8)>=160);let s=0,o=0;' +
+    'for(const k in e){const v=e[k];if(typeof v!=="string"||v.length!==1)continue;w(v.charCodeAt(0))?s++:o++}' +
+    'if(s>=3&&s>=(s+o)*.8)for(const k in e){const v=e[k];if(typeof v==="string"&&v.length===1&&w(v.charCodeAt(0)))e[k]=String.fromCharCode(v.charCodeAt(0)>>8)}}';
+  const src = fs.readFileSync(nm('pdfjs-dist/build/pdf.worker.min.js'), 'utf8');
+  if (!src.includes(ANCHOR)) throw new Error('vendor: pdf.js worker changed, byte-swapped ToUnicode patch not applied');
+  fs.writeFileSync(path.join(out, 'pdf.worker.min.js'), src.replace(ANCHOR, FIX));
+}
 fs.copyFileSync(nm('pdf-lib/dist/pdf-lib.min.js'), path.join(out, 'pdf-lib.min.js'));
 fs.copyFileSync(nm('fflate/umd/index.js'), path.join(out, 'fflate.min.js'));
 fs.copyFileSync(nm('jszip/dist/jszip.min.js'), path.join(out, 'jszip.min.js'));

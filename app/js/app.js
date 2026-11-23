@@ -271,7 +271,7 @@ async function openDocument(f) {
   }
   const bytes = new Uint8Array(f.bytes);
   let doc;
-  try { doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise; }
+  try { doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix); }
   catch (e) {
     toast(e?.name === 'PasswordException' ? 'PDF-ul e protejat cu parolă și nu poate fi deschis.' : 'Fișierul nu pare să fie un PDF valid.', true);
     return;
@@ -295,7 +295,7 @@ function teardownPages() {
 async function reloadView() {
   const id = ++state.loadId;
   const bytes = state.previewBytes || state.bytes;
-  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix);
   if (id !== state.loadId) { doc.destroy(); return; }
   const anchor = captureAnchor();
   teardownPages();
