@@ -26,6 +26,44 @@ const store = {
   set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch {} },
 };
 function icon(id) { return `<svg class="i"><use href="#i-${id}"/></svg>`; }
+
+// In-app dialog with the same look on macOS and Windows (instead of native message boxes / confirm()).
+// buttons: [{ label, value, kind: 'primary' | 'danger' | '', left: true to push it to the left }]
+// Resolves with the clicked button's value; Esc or a click outside resolves with null.
+let askOpen = null;
+function ask({ title, message = '', items = null, tone = 'warn', buttons }) {
+  askOpen?.(null);
+  return new Promise(resolve => {
+    const wrap = document.createElement('div'); wrap.className = 'askwrap';
+    const card = document.createElement('div'); card.className = 'askcard'; card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-modal', 'true');
+    const ic = document.createElement('div'); ic.className = 'askicon ' + tone; ic.innerHTML = icon(tone === 'save' ? 'save' : tone === 'danger' ? 'trash' : 'alert');
+    const body = document.createElement('div'); body.className = 'askbody';
+    const h = document.createElement('h3'); h.textContent = title; body.append(h);
+    if (message) { const p = document.createElement('p'); p.textContent = message; body.append(p); }
+    if (items?.length) { const ul = document.createElement('ul'); for (const t of items) { const li = document.createElement('li'); li.innerHTML = icon('doc'); li.append(t); ul.append(li); } body.append(ul); }
+    const row = document.createElement('div'); row.className = 'askbtns';
+    let primary = null;
+    const done = v => { askOpen = null; document.removeEventListener('keydown', onKey, true); wrap.classList.remove('show'); setTimeout(() => wrap.remove(), 140); resolve(v); };
+    for (const b of buttons) {
+      const el = document.createElement('button'); el.className = 'btn' + (b.kind ? ' ' + b.kind : '') + (b.left ? ' left' : ''); el.textContent = b.label;
+      el.onclick = () => done(b.value); row.append(el);
+      if (b.kind === 'primary') primary = el;
+    }
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter' && primary && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); primary.click(); }
+      else if (e.key === 'Tab') {                                 // keep focus inside the dialog
+        const f = [...row.querySelectorAll('button')], i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    wrap.addEventListener('pointerdown', e => { if (e.target === wrap) done(null); });
+    card.append(ic, body, row); wrap.append(card); document.body.append(wrap);
+    askOpen = done;
+    requestAnimationFrame(() => { wrap.classList.add('show'); (primary || row.lastChild).focus(); });
+  });
+}
 let toastTimer;
 function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('show');
@@ -58,7 +96,7 @@ const state = {
   view: 'recent', doc: null, bytes: null, name: '', path: null, thumb: null,
   scale: 1, pages: [], items: [], sel: null, pending: null,
   undo: [], redo: [], version: 0, savedVersion: 0, saving: false, loadId: 0,
-  mode: null, crop: null, protect: null, previewBytes: null, pendingTool: null, isNew: false, encrypted: false, ocr: new Map(),
+  mode: null, crop: null, protect: null, previewBytes: null, pendingTool: null, isNew: false, encrypted: false, ocr: new Map(), form: new Map(),
 };
 let uid = 0;
 const isDirty = () => !!state.doc && state.version !== state.savedVersion;
@@ -66,7 +104,7 @@ const isDirty = () => !!state.doc && state.version !== state.savedVersion;
 /* ================= busy overlay ================= */
 let busyTimer = null;
 function busy(msg, frac) {
-  $('#busyMsg').textContent = msg || 'Se lucrează…';
+  $('#busyMsg').textContent = msg || 'Working…';
   $('#busyBar').style.width = frac == null ? '0' : Math.round(clamp(frac, 0, 1) * 100) + '%';
   $('#busyBar').parentElement.style.visibility = frac == null ? 'hidden' : 'visible';
   if (!$('#busy').classList.contains('show') && !busyTimer) busyTimer = setTimeout(() => $('#busy').classList.add('show'), 180);
@@ -85,21 +123,21 @@ function setView(v) {
   $$('.navitem').forEach(n => n.classList.toggle('on', n.dataset.view === nav));
   refreshHome();
 }
-const fmtSize = b => b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const fmtSize = b => b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
 function fmtDate(t) {
   const d = new Date(t), now = new Date();
   const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = (day(now) - day(d)) / 864e5;
-  const hm = d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
-  if (diff === 0) return 'Azi, ' + hm;
-  if (diff === 1) return 'Ieri, ' + hm;
-  return d.toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+  const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (diff === 0) return 'Today, ' + hm;
+  if (diff === 1) return 'Yesterday, ' + hm;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
 }
 const folderOf = p => (p && !p.startsWith('mem:')) ? p.replace(/[\\/][^\\/]*$/, '') : '';
 
 let homeReq = 0;
 const QUICK_TOOLS = ['sign', 'merge', 'split', 'compress', 'pdf2word', 'word2pdf', 'protect', 'ocr'];
-const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Bună dimineața' : h >= 12 && h < 18 ? 'Bună ziua' : 'Bună seara'; };
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : 'Good evening'; };
 const esc = s => String(s).replace(/[<&>"]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Home (recent) and starred share one layout; the static part is built once per view so the
@@ -109,15 +147,15 @@ function buildLibrary(body, v) {
   if (v === 'recent') {
     body.insertAdjacentHTML('beforeend', `
       <section class="hero">
-        <div class="herotext"><h1></h1><p>Semnează, editează și convertește PDF-uri. Totul rămâne pe calculatorul tău.</p></div>
+        <div class="herotext"><h1></h1><p>Sign, edit and convert PDFs. Everything stays on your computer.</p></div>
         <div class="drop" role="button" tabindex="0">
           <div class="dropicon">${icon('upload')}</div>
-          <div class="droptext"><b>Trage un PDF aici</b><span>sau alege unul de pe calculator</span></div>
-          <div class="dropcta"><span class="btn primary">${icon('open')}<span>Deschide fișier</span></span><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
+          <div class="droptext"><b>Drop a PDF here</b><span>or choose one from your computer</span></div>
+          <div class="dropcta"><span class="btn primary">${icon('open')}<span>Open File</span></span><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
         </div>
       </section>
       <section class="quick">
-        <div class="sechead"><h2>Unelte rapide</h2><button class="link" data-act="tools">Toate uneltele${icon('arrow')}</button></div>
+        <div class="sechead"><h2>Quick tools</h2><button class="link" data-act="tools">All tools${icon('arrow')}</button></div>
         <div class="qgrid"></div>
       </section>`);
     $('.herotext h1', body).textContent = greeting();
@@ -130,12 +168,12 @@ function buildLibrary(body, v) {
   body.insertAdjacentHTML('beforeend', `
     <section class="library">
       <div class="sechead">
-        <h2>${v === 'recent' ? 'Recente' : 'Documente cu stea'}</h2>
-        <label class="search">${icon('search')}<input id="search" type="search" placeholder="Caută după nume" autocomplete="off" spellcheck="false"></label>
-        <div class="layoutseg" role="group" aria-label="Afișare">
-          <button data-l="grid" title="Carduri">${icon('cards')}</button><button data-l="list" title="Listă">${icon('rows')}</button>
+        <h2>${v === 'recent' ? 'Recent' : 'Starred documents'}</h2>
+        <label class="search">${icon('search')}<input id="search" type="search" placeholder="Search by name" autocomplete="off" spellcheck="false"></label>
+        <div class="layoutseg" role="group" aria-label="View">
+          <button data-l="grid" title="Grid">${icon('cards')}</button><button data-l="list" title="List">${icon('rows')}</button>
         </div>
-        <button class="btn ghost small" data-act="clear" hidden>Golește lista</button>
+        <button class="btn ghost small" data-act="clear" hidden>Clear list</button>
       </div>
       <div id="libList"></div>
     </section>`);
@@ -149,7 +187,7 @@ async function refreshHome() {
   const v = state.view;
   const body = $('#homeBody');
   $('#home').dataset.view = v;
-  $('#homeTitle').textContent = { recent: 'Acasă', starred: 'Cu stea', signatures: 'Semnăturile mele', tools: 'Unelte PDF', merge: 'Îmbină PDF', word2pdf: 'Word în PDF' }[v];
+  $('#homeTitle').textContent = { recent: 'Home', starred: 'Starred', signatures: 'My Signatures', tools: 'PDF Tools', merge: 'Merge PDF', word2pdf: 'Word to PDF', profile: 'My Details' }[v];
   $('#homeBack').hidden = !['merge', 'word2pdf'].includes(v);
   if (['recent', 'starred'].includes(v)) {
     $('#homeActions').innerHTML = '';
@@ -164,6 +202,7 @@ async function refreshHome() {
   body.innerHTML = ''; body.dataset.view = v;
   const actions = $('#homeActions'); actions.innerHTML = '';
   if (v === 'signatures') return drawSignaturesView(body, loadLib());
+  if (v === 'profile') return Fill.drawProfileView(body);
   if (v === 'tools') return Tools.drawToolsView(body);
   if (v === 'merge') return Tools.drawMergeView(body, actions);
   if (v === 'word2pdf') return Tools.drawWordView(body);
@@ -189,24 +228,24 @@ async function fillLibrary() {
   $('#homeBody .library .sechead').classList.toggle('bare', !total);
   box.innerHTML = '';
   if (!rows.length) {
-    box.innerHTML = q ? `<div class="libempty"><b>Niciun rezultat</b><span>Niciun document nu are „${esc(q)}” în nume.</span></div>`
-      : v === 'starred' ? `<div class="libempty">${icon('star')}<b>Niciun document cu stea</b><span>Apasă pe steaua unui document din Acasă ca să-l găsești rapid aici.</span></div>`
-      : `<div class="libempty">${icon('clock')}<b>Încă nu ai deschis niciun document</b><span>PDF-urile deschise apar aici, ca să revii la ele dintr-un click.</span></div>`;
+    box.innerHTML = q ? `<div class="libempty"><b>No results</b><span>No document has “${esc(q)}” in its name.</span></div>`
+      : v === 'starred' ? `<div class="libempty">${icon('star')}<b>No starred documents</b><span>Click the star on a document in Home to find it quickly here.</span></div>`
+      : `<div class="libempty">${icon('clock')}<b>You haven’t opened any documents yet</b><span>PDFs you open appear here, so you can get back to them in one click.</span></div>`;
     return;
   }
-  const actions = r => `${api.reveal && r.exists ? `<button class="iconbtn" data-a="reveal" title="${isMac ? 'Arată în Finder' : 'Arată în folder'}">${icon('folder')}</button>` : ''}<button class="iconbtn" data-a="remove" title="Scoate din listă">${icon('x')}</button>`;
-  const starBtn = r => `<button class="iconbtn star${r.starred ? ' on' : ''}" data-a="star" title="${r.starred ? 'Scoate steaua' : 'Marchează cu stea'}">${icon('star')}</button>`;
+  const actions = r => `${api.reveal && r.exists ? `<button class="iconbtn" data-a="reveal" title="${isMac ? 'Show in Finder' : 'Show in folder'}">${icon('folder')}</button>` : ''}<button class="iconbtn" data-a="remove" title="Remove from list">${icon('x')}</button>`;
+  const starBtn = r => `<button class="iconbtn star${r.starred ? ' on' : ''}" data-a="star" title="${r.starred ? 'Unstar' : 'Star'}">${icon('star')}</button>`;
   let wrap;
   if (layout === 'grid') {
     wrap = document.createElement('div'); wrap.className = 'docgrid';
   } else {
     wrap = document.createElement('table'); wrap.className = 'files';
     wrap.innerHTML = `<colgroup><col style="width:68px"><col><col style="width:150px"><col class="col-size" style="width:96px"><col style="width:${api.reveal ? 84 : 48}px"></colgroup>
-      <thead><tr><th></th><th>Nume</th><th>Deschis</th><th class="col-size">Mărime</th><th></th></tr></thead><tbody></tbody>`;
+      <thead><tr><th></th><th>Name</th><th>Opened</th><th class="col-size">Size</th><th></th></tr></thead><tbody></tbody>`;
   }
   const tb = layout === 'grid' ? wrap : $('tbody', wrap);
   for (const r of rows) {
-    const sub = r.exists ? (folderOf(r.path) || 'PDF') : 'Fișierul a fost mutat sau șters';
+    const sub = r.exists ? (folderOf(r.path) || 'PDF') : 'The file was moved or deleted';
     const thumb = `<div class="thumb">${r.thumb ? '<img alt="" draggable="false">' : icon('doc')}</div>`;
     let el;
     if (layout === 'grid') {
@@ -228,7 +267,7 @@ async function fillLibrary() {
     $('[data-a="star"]', el).onclick = async e => { e.stopPropagation(); await api.update(r.path, { starred: !r.starred }); fillLibrary(); };
     $('[data-a="remove"]', el).onclick = async e => { e.stopPropagation(); await api.remove(r.path); fillLibrary(); };
     const rv = $('[data-a="reveal"]', el); if (rv) rv.onclick = e => { e.stopPropagation(); api.reveal(r.path); };
-    const open = async () => { if (!r.exists) { toast('Fișierul nu mai există în locul acela.', true); return; } openDocument(await api.open(r.path)); };
+    const open = async () => { if (!r.exists) { toast('The file is no longer in that location.', true); return; } openDocument(await api.open(r.path)); };
     el.onclick = open;
     el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) open(); };
     tb.append(el);
@@ -240,22 +279,26 @@ function drawSignaturesView(body, lib) {
   const grid = document.createElement('div'); grid.className = 'siggrid';
   lib.forEach((s, i) => {
     const c = document.createElement('div'); c.className = 'sigcard';
-    c.innerHTML = `<img alt="semnătură"><button class="iconbtn" title="Șterge semnătura">${icon('trash')}</button>`;
+    c.innerHTML = `<img alt="signature"><button class="iconbtn" title="Delete signature">${icon('trash')}</button>`;
     $('img', c).src = s.src;
-    $('button', c).onclick = () => { if (confirm('Ștergi această semnătură salvată?')) { lib.splice(i, 1); saveLib(lib); refreshHome(); } };
+    $('button', c).onclick = async () => {
+      const ok = await ask({ tone: 'danger', title: 'Delete this signature?', message: 'It will be removed from this computer. Documents you already signed are not affected.',
+        buttons: [{ label: 'Cancel', value: false }, { label: 'Delete', value: true, kind: 'primary' }] });
+      if (ok) { lib.splice(i, 1); saveLib(lib); refreshHome(); }
+    };
     grid.append(c);
   });
   const add = document.createElement('button'); add.className = 'sigcard add';
-  add.innerHTML = `${icon('plus')}Adaugă semnătură`;
+  add.innerHTML = `${icon('plus')}Add signature`;
   add.onclick = () => openModal(null);
   grid.append(add);
-  body.innerHTML = `<p class="muted" style="margin:0 0 8px">Semnăturile sunt salvate doar pe acest calculator. Le folosești din butonul „Semnează” când ai un document deschis.</p>`;
+  body.innerHTML = `<p class="muted" style="margin:0 0 8px">Signatures are stored only on this computer. Use them from the “Sign” button when a document is open.</p>`;
   body.append(grid);
 }
 
 /* ================= tabs: several documents open at once ================= */
 // Each tab keeps its own document state; the active tab's values live in `state` while it is shown.
-const TAB_FIELDS = ['doc', 'bytes', 'name', 'path', 'thumb', 'items', 'sel', 'undo', 'redo', 'version', 'savedVersion', 'protect', 'isNew', 'encrypted', 'ocr', 'scale'];
+const TAB_FIELDS = ['doc', 'bytes', 'name', 'path', 'thumb', 'items', 'sel', 'undo', 'redo', 'version', 'savedVersion', 'protect', 'isNew', 'encrypted', 'ocr', 'form', 'scale'];
 const tabs = [];
 let activeTab = null;
 const onHome = () => $('#editor').hidden;
@@ -269,7 +312,7 @@ function stashActive() {
 function leaveDocument() {             // hide the current document (it stays open in its tab)
   stopPlacing(); closePop();
   if (typeof Tools !== 'undefined') Tools.closeAll();
-  OCR.reset(); Nav.reset();
+  OCR.reset(); Nav.reset(); Fill.closeSuggest();
   stashActive();
   teardownPages();
   state.previewBytes = null; state.mode = null; state.crop = null;
@@ -295,14 +338,14 @@ function renderTabs() {
   const bar = $('#tabs'); bar.innerHTML = '';
   bar.hidden = !tabs.length;
   if (!tabs.length) return;
-  const home = document.createElement('button'); home.className = 'tab0' + (onHome() ? ' on' : ''); home.title = 'Documente și unelte';
-  home.innerHTML = icon('home') + '<span>Acasă</span>'; home.onclick = goHome; bar.append(home);
+  const home = document.createElement('button'); home.className = 'tab0' + (onHome() ? ' on' : ''); home.title = 'Documents and tools';
+  home.innerHTML = icon('home') + '<span>Home</span>'; home.onclick = goHome; bar.append(home);
   for (const t of tabs) {
     const el = document.createElement('div'); el.className = 'dtab' + (t === activeTab && !onHome() ? ' on' : '');
     el.title = t.path && !t.path.startsWith('mem:') ? t.path : t.name;
     const name = document.createElement('span'); name.className = 'dname'; name.textContent = t.name.replace(/\.pdf$/i, '');
     const dot = document.createElement('i'); dot.className = 'ddot'; dot.hidden = !tabDirty(t);
-    const x = document.createElement('button'); x.className = 'dx'; x.title = 'Închide documentul'; x.innerHTML = icon('x');
+    const x = document.createElement('button'); x.className = 'dx'; x.title = 'Close document'; x.innerHTML = icon('x');
     x.onclick = e => { e.stopPropagation(); closeTab(t); };
     el.append(name, dot, x);
     el.onclick = () => activateTab(t);
@@ -313,7 +356,7 @@ function renderTabs() {
 }
 async function closeTab(t) {
   if (!t) return;
-  if (tabDirty(t) && !confirm(`„${t.name}” are modificări nesalvate. Închizi fără să salvezi?`)) return;
+  if (tabDirty(t) && !(await confirmDiscard([t]))) return;
   const idx = tabs.indexOf(t), wasActive = t === activeTab, visible = wasActive && !onHome();
   if (wasActive) {
     if (visible) leaveDocument(); else stashActive();
@@ -343,13 +386,13 @@ async function openDialog() {
 function openWithTool(tool) { state.pendingTool = tool; openDialog(); }
 async function openBrowserFile(file) {
   if (!file) return;
-  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('Alege un fișier PDF.', true); return; }
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('Choose a PDF file.', true); return; }
   const bytes = new Uint8Array(await file.arrayBuffer());
   openDocument({ name: file.name, path: memAdd(file.name, bytes), bytes });
 }
 async function openDocument(f) {
   if (!f) return;
-  if (f.error) { toast('Fișierul nu mai există în locul acela.', true); refreshHome(); return; }
+  if (f.error) { toast('The file is no longer in that location.', true); refreshHome(); return; }
   const already = f.path && tabs.find(t => t.path === f.path);
   if (already) {                                        // already open → just switch to its tab
     await activateTab(already);
@@ -360,17 +403,17 @@ async function openDocument(f) {
   let doc;
   try { doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.then(PdfText.fix); }
   catch (e) {
-    toast(e?.name === 'PasswordException' ? 'PDF-ul e protejat cu parolă și nu poate fi deschis.' : 'Fișierul nu pare să fie un PDF valid.', true);
+    toast(e?.name === 'PasswordException' ? 'This PDF is password-protected and can’t be opened.' : 'This file doesn’t look like a valid PDF.', true);
     return;
   }
   const encrypted = (await doc.getPermissions().catch(() => null)) !== null;   // instant (no second full parse of the file)
   const t = { doc, bytes, name: f.name, path: f.path || null, thumb: null, items: [], sel: null, undo: [], redo: [],
-    version: f.isNew ? 1 : 0, savedVersion: 0, protect: null, isNew: !!f.isNew, encrypted, ocr: new Map(), scale: 1, anchor: null };
+    version: f.isNew ? 1 : 0, savedVersion: 0, protect: null, isNew: !!f.isNew, encrypted, ocr: new Map(), form: new Map(), scale: 1, anchor: null };
   tabs.splice(activeTab ? tabs.indexOf(activeTab) + 1 : tabs.length, 0, t);   // new tab opens next to the current one
   await activateTab(t, true);
   if (t !== activeTab) return;
   if (f.path) makeThumb(state.loadId);
-  if (encrypted) toast('Documentul are restricții de securitate de la autor. Îl poți citi, dar nu și modifica.', true);
+  if (encrypted) toast('The author restricted this document. You can read it, but not change it.', true);
   if (state.pendingTool) { const tool = state.pendingTool; state.pendingTool = null; Tools.run(tool); }
 }
 function teardownPages() {
@@ -487,6 +530,7 @@ async function renderPage(p) {
   cacheTextSizes(p);
   renderTextLayer(p);
   Nav.decorate(p);
+  Fill.decorate(p);
 }
 // Selectable text over the page: the PDF's own text, or the OCR result for scanned pages.
 async function renderTextLayer(p) {
@@ -582,9 +626,9 @@ const redo = () => stepHistory(state.redo, state.undo);
 
 // Run a PDF operation on the working document (rotate, crop, delete pages…), with undo.
 // flatten: first bake placed signatures/texts into the PDF (needed when page geometry changes).
-async function applyBytes(fn, { flatten = false, msg = 'Se aplică modificările…' } = {}) {
+async function applyBytes(fn, { flatten = false, msg = 'Applying changes…' } = {}) {
   if (!state.doc) return false;
-  if (state.encrypted) { toast('Documentul are restricții de securitate și nu poate fi modificat.', true); return false; }
+  if (state.encrypted) { toast('This document has security restrictions and can’t be modified.', true); return false; }
   const before = { items: snap(), bytes: state.bytes };
   busy(msg);
   try {
@@ -596,7 +640,7 @@ async function applyBytes(fn, { flatten = false, msg = 'Se aplică modificările
     if (flatten) { OCR.reset(); state.ocr = new Map(); }
     pushUndo(before);
     await reloadView();
-    if (flatten && before.items.length) toast('Elementele plasate au fost fixate în document.');
+    if (flatten && before.items.length) toast('Placed items were merged into the document.');
     return true;
   } catch (e) { console.error(e); toast(e.message || String(e), true); return false; }
   finally { idle(); }
@@ -646,11 +690,42 @@ const DATE_FORMATS = [
 ];
 const formatDate = (t, id) => (DATE_FORMATS.find(x => x.id === id) || DATE_FORMATS[0]).f(new Date(t));
 const dateFormat = () => store.get('dateFormat', 'dmy.');
-const TEXT_COLORS = ['#111111', '#1a3a8f', '#c62828'];
+const TEXT_COLORS = ['#111111', '#1a3a8f', '#c62828', '#2e7d32', '#6b7079'];
+// fonts for placed text: classics installed on both macOS and Windows, then the handwriting fonts
+const TEXT_FONTS = [
+  { group: 'Classic' },
+  { f: 'Inter', label: 'Inter (default)' }, { f: 'Arial' }, { f: 'Times New Roman' }, { f: 'Georgia' }, { f: 'Verdana' }, { f: 'Courier New' },
+  { group: 'Handwriting' },
+  ...FONTS.map(x => ({ f: x.f })),
+];
+const TEXT_BGS = [[null, 'No background'], ['#ffffff', 'White background – covers what’s underneath'], ['#fff3a3', 'Yellow highlight']];
+const TEXT_PROPS = ['color', 'font', 'bold', 'italic', 'underline', 'align', 'bg'];
+const TEXT_DEFAULTS = { color: '#111111', font: 'Inter', bold: false, italic: false, underline: false, align: 'left', bg: null };
+const fontCss = f => `"${f || 'Inter'}", Inter, Arial, sans-serif`;
+const textFont = (it, px) => `${it.italic ? 'italic ' : ''}${it.bold ? 700 : 400} ${px}px ${fontCss(it.font)}`;
+const shownText = it => fixText(it.text, it.font);
+const textPad = it => it.bg ? [it.fontSize * 0.2, it.fontSize * 0.08] : [0, 0];
+function textStyleDefaults() {
+  const s = store.get('textStyle', {}), o = {};
+  for (const k of TEXT_PROPS) o[k] = s[k] !== undefined ? s[k] : TEXT_DEFAULTS[k];
+  return o;
+}
+// the look of a text span, on the page and in the placing ghost
+function styleTxt(t, it, s) {
+  const [px, py] = textPad(it);
+  Object.assign(t.style, {
+    fontSize: it.fontSize * s + 'px', color: it.color || '#111111', fontFamily: fontCss(it.font),
+    fontWeight: it.bold ? 700 : 400, fontStyle: it.italic ? 'italic' : 'normal',
+    textDecoration: it.underline ? 'underline' : 'none', textAlign: it.align || 'left',
+    background: it.bg || 'transparent', padding: it.bg ? `${py * s}px ${px * s}px` : '0',
+  });
+}
 // remembered as a share of the page width, so it looks the same on small and large pages
 function rememberText(it) {
   const pg = state.pages[it.page]; if (!pg) return;
-  store.set('textStyle', { ratio: it.fontSize / pg.w, color: it.color });
+  const s = { ratio: it.fontSize / pg.w };
+  for (const k of TEXT_PROPS) s[k] = it[k] ?? TEXT_DEFAULTS[k];
+  store.set('textStyle', s);
 }
 // Size for new text: match the document's own text around the click; else what you used last; else ~14 pt on A4.
 function suggestFontSize(pageIdx, y) {
@@ -671,47 +746,118 @@ async function cacheTextSizes(p) {        // positions/sizes of the page's own t
     }).filter(t => t.size > 3);
   } catch { p.textSizes = []; }
 }
+/* ---------- text formatting bar (shown above the selected text) ---------- */
+let fontMenuEl = null;
+function closeFontMenu() { fontMenuEl?.remove(); fontMenuEl = null; }
+document.addEventListener('pointerdown', e => { if (fontMenuEl && !e.target.closest('.fontmenu') && !e.target.closest('.tfont')) closeFontMenu(); }, true);
+function openFontMenu(anchor, it, onPick) {
+  if (fontMenuEl) { closeFontMenu(); return; }
+  const m = document.createElement('div'); m.className = 'fontmenu';
+  m.addEventListener('pointerdown', e => e.stopPropagation());
+  const sample = shownText(it).split('\n')[0].slice(0, 28) || 'Text';
+  for (const o of TEXT_FONTS) {
+    if (o.group) { const hd = document.createElement('div'); hd.className = 'fmhead'; hd.textContent = o.group; m.append(hd); continue; }
+    const b = document.createElement('button'); b.className = 'fmopt' + (o.f === (it.font || 'Inter') ? ' on' : '');
+    const big = document.createElement('span'); big.className = 'fmsample'; big.style.fontFamily = fontCss(o.f); big.textContent = fixText(sample, o.f);
+    const name = document.createElement('small'); name.textContent = o.label || o.f;
+    b.append(big, name);
+    b.onclick = () => { closeFontMenu(); onPick(o.f); };
+    m.append(b);
+  }
+  document.body.append(m); fontMenuEl = m;
+  const r = anchor.getBoundingClientRect(), h = Math.min(420, innerHeight - 24);
+  m.style.maxHeight = h + 'px';
+  m.style.left = clamp(r.left, 8, innerWidth - m.offsetWidth - 8) + 'px';
+  m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - m.offsetHeight)) + 'px';
+  m.querySelector('.fmopt.on')?.scrollIntoView({ block: 'center' });
+}
+// ⌘/Ctrl + B / I / U on a text box
+const styleKey = e => ((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) ? { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] : null;
+function setTextProp(el, it, k, v) {
+  if (it[k] === v) return;
+  const before = snap(); it[k] = v;
+  if (k === 'font') { const t = el.firstChild; if (t.contentEditable !== 'true') t.textContent = shownText(it); }
+  place(el, it); rememberText(it); commit(before);
+  el.querySelector('.tbar')?.refresh();
+}
 function textBar(el, it) {
   const bar = document.createElement('div'); bar.className = 'tbar';
-  bar.addEventListener('pointerdown', e => e.stopPropagation());
+  bar.addEventListener('pointerdown', e => { if (!['INPUT', 'SELECT'].includes(e.target.tagName)) e.preventDefault(); e.stopPropagation(); });   // keep focus in the text while editing
   bar.addEventListener('click', e => e.stopPropagation());
-  const btn = (label, title, fn, cls = '') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.title = title; b.onclick = fn; return b; };
-  const size = document.createElement('span'); size.className = 'tsize';
-  const showSize = () => { size.textContent = Math.round(it.fontSize) + ' pt'; };
-  const setSize = fs => { const before = snap(); it.fontSize = clamp(Math.round(fs * 2) / 2, 5, 96); place(el, it); rememberText(it); showSize(); commit(before); };
-  bar.append(btn('A−', 'Text mai mic', () => setSize(it.fontSize / 1.15), 'tsm'), size, btn('A+', 'Text mai mare', () => setSize(it.fontSize * 1.15), 'tlg'));
-  showSize();
-  const sep = () => { const s = document.createElement('i'); s.className = 'tsep'; return s; };
-  bar.append(sep());
-  for (const c of TEXT_COLORS) {
-    const b = btn('', 'Culoare', () => { const before = snap(); it.color = c; place(el, it); rememberText(it); bar.querySelectorAll('.tcol').forEach(x => x.classList.toggle('on', x === b)); commit(before); }, 'tcol' + (it.color === c ? ' on' : ''));
-    b.style.background = c; bar.append(b);
-  }
+  const mk = (tag, cls, title) => { const b = document.createElement(tag); if (cls) b.className = cls; if (title) b.title = title; return b; };
+  const btn = (html, title, fn, cls = '') => { const b = mk('button', cls, title); b.innerHTML = html; b.onclick = fn; return b; };
+  const sep = () => mk('i', 'tsep');
+  const set = (k, v) => setTextProp(el, it, k, v);
+
+  // font
+  const fontBtn = btn('', 'Font', e => openFontMenu(e.currentTarget, it, f => set('font', f)), 'tfont');
+  const fontName = mk('span', 'tfname'); fontBtn.append(fontName); fontBtn.insertAdjacentHTML('beforeend', icon('down'));
+  // size
+  const sizeIn = mk('input', 'tsizein', 'Text size (pt)'); sizeIn.type = 'text'; sizeIn.inputMode = 'decimal';
+  const setSize = fs => { const before = snap(); it.fontSize = clamp(Math.round(fs * 2) / 2, 5, 120); place(el, it); rememberText(it); commit(before); bar.refresh(); };
+  sizeIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); sizeIn.blur(); } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setSize(it.fontSize + (e.key === 'ArrowUp' ? 1 : -1)); } };
+  sizeIn.onchange = () => { const v = parseFloat(sizeIn.value.replace(',', '.')); if (v > 0) setSize(v); else bar.refresh(); };
+  const sizeBox = mk('span', 'tsizebox');
+  sizeBox.append(btn(icon('minus'), 'Smaller', () => setSize(it.fontSize / 1.12), 'tstep'), sizeIn, btn(icon('plus'), 'Larger', () => setSize(it.fontSize * 1.12), 'tstep'));
+  // style
+  const mod = isMac ? '⌘' : 'Ctrl+';
+  const bB = btn('<b>B</b>', `Bold (${mod}B)`, () => set('bold', !it.bold), 'ttog');
+  const bI = btn('<i>I</i>', `Italic (${mod}I)`, () => set('italic', !it.italic), 'ttog tital');
+  const bU = btn('<u>U</u>', `Underline (${mod}U)`, () => set('underline', !it.underline), 'ttog');
+  // alignment
+  const aligns = [['left', 'Align left'], ['center', 'Center'], ['right', 'Align right']].map(([a, t]) => { const b = btn(icon('al-' + a), t, () => set('align', a), 'ttog'); b.dataset.a = a; return b; });
+  // colors
+  const colorBtns = TEXT_COLORS.map(c => { const b = btn('', 'Color', () => set('color', c), 'tcol'); b.style.background = c; b.dataset.c = c; return b; });
+  const custom = mk('label', 'tcol tcustom', 'Custom color');
+  const picker = mk('input'); picker.type = 'color'; custom.append(picker);
+  picker.oninput = () => { it.color = picker.value; place(el, it); };                 // live preview while dragging
+  picker.onchange = () => { const c = it.color; it.color = picker.dataset.prev; set('color', c); };
+  picker.onclick = () => { picker.dataset.prev = it.color; };
+  // background
+  const bgBtns = TEXT_BGS.map(([c, t]) => { const b = btn('', t, () => set('bg', c), 'tbg' + (c ? '' : ' none')); if (c) b.style.background = c; b.dataset.c = c || ''; return b; });
+
+  bar.append(fontBtn, sep(), sizeBox, sep(), bB, bI, bU, sep(), ...aligns, sep(), ...colorBtns, custom, sep(), mk('span', 'tlab'), ...bgBtns);
+  bar.querySelector('.tlab').textContent = 'Background';
+
+  bar.refresh = () => {
+    const f = it.font || 'Inter';
+    fontName.textContent = (TEXT_FONTS.find(o => o.f === f)?.f) || f; fontName.style.fontFamily = fontCss(f);
+    if (document.activeElement !== sizeIn) sizeIn.value = String(Math.round(it.fontSize * 2) / 2).replace('.', ',');
+    bB.classList.toggle('on', !!it.bold); bI.classList.toggle('on', !!it.italic); bU.classList.toggle('on', !!it.underline);
+    aligns.forEach(b => b.classList.toggle('on', b.dataset.a === (it.align || 'left')));
+    const known = TEXT_COLORS.includes(it.color);
+    colorBtns.forEach(b => b.classList.toggle('on', b.dataset.c === it.color));
+    custom.classList.toggle('on', !known); custom.style.setProperty('--cc', known ? 'transparent' : it.color);
+    if (/^#[0-9a-f]{6}$/i.test(it.color || '')) picker.value = it.color;
+    bgBtns.forEach(b => b.classList.toggle('on', b.dataset.c === (it.bg || '')));
+  };
+  bar.refresh();
   if (it.date) {
     bar.append(sep());
-    const sel = document.createElement('select'); sel.title = 'Formatul datei';
+    const sel = document.createElement('select'); sel.title = 'Date format';
     for (const f of DATE_FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.f(new Date(it.date)); sel.append(o); }
     sel.value = it.fmt;
-    sel.onchange = () => { const before = snap(); it.fmt = sel.value; it.text = formatDate(it.date, it.fmt); el.firstChild.textContent = it.text; place(el, it); store.set('dateFormat', it.fmt); commit(before); };
+    sel.onchange = () => { const before = snap(); it.fmt = sel.value; it.text = formatDate(it.date, it.fmt); el.firstChild.textContent = shownText(it); place(el, it); store.set('dateFormat', it.fmt); commit(before); };
     bar.append(sel);
   }
   return bar;
 }
 
 function renderItems() {
+  closeFontMenu();
   $$('.item').forEach(n => n.remove());
   for (const it of state.items) {
     const pg = state.pages[it.page]; if (!pg) continue;
     const el = document.createElement('div'); el.className = 'item' + (it.type === 'redact' ? ' redact' : '') + (state.sel === it.id ? ' sel' : ''); el.dataset.id = it.id;
     if (it.type === 'image') { const img = new Image(); img.src = it.src; img.draggable = false; el.append(img); }
-    else if (it.type === 'redact') { el.title = 'Zonă redactată'; }
+    else if (it.type === 'redact') { el.title = 'Redacted area'; }
     else {
-      const t = document.createElement('span'); t.className = 'txt'; t.textContent = it.text;
+      const t = document.createElement('span'); t.className = 'txt'; t.textContent = shownText(it);
       t.addEventListener('dblclick', () => editText(el, it));
       el.append(t);
     }
-    const rs = document.createElement('div'); rs.className = 'rs'; rs.title = 'Trage ca să redimensionezi';
-    const del = document.createElement('button'); del.className = 'del'; del.title = 'Șterge'; del.innerHTML = icon('x');
+    const rs = document.createElement('div'); rs.className = 'rs'; rs.title = 'Drag to resize';
+    const del = document.createElement('button'); del.className = 'del'; del.title = 'Delete'; del.innerHTML = icon('x');
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
     if (it.type === 'text') el.append(textBar(el, it));
@@ -728,9 +874,9 @@ function place(el, it) {
   el.style.left = it.x * s + 'px'; el.style.top = it.y * s + 'px';
   if (it.type === 'image' || it.type === 'redact') { el.style.width = it.w * s + 'px'; el.style.height = it.h * s + 'px'; }
   else {
-    const t = el.firstChild;
-    t.style.fontSize = it.fontSize * s + 'px'; t.style.color = it.color;
+    styleTxt(el.firstChild, it, s);
     it.w = el.offsetWidth / s; it.h = el.offsetHeight / s;
+    if (el.classList.contains('sel')) fitBar(el);
   }
 }
 function interact(el, it) {
@@ -777,6 +923,7 @@ function editText(el, it) {
   const done = () => {
     t.contentEditable = 'false';
     it.text = t.innerText.replace(/\n+$/, '');
+    Fill.closeSuggest(); if (!it.date) Fill.remember(it.text);
     if (!it.text.trim()) { state.items = state.items.filter(i => i.id !== it.id); state.sel = null; renderItems(); commit(before); }
     else {
       if (it.text !== old && it.date) { delete it.date; delete it.fmt; renderItems(); }   // edited by hand → plain text
@@ -785,7 +932,13 @@ function editText(el, it) {
     }
   };
   t.addEventListener('blur', done, { once: true });
+  if (!it.date && !t.dataset.ac && (t.dataset.ac = '1')) Fill.attach(t, { get: () => t.innerText, startOpen: /^text$/i.test(it.text), set: v => {
+    t.textContent = v;
+    const r2 = document.createRange(); r2.selectNodeContents(t); r2.collapse(false); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r2);
+    place(el, it);
+  } });
   t.addEventListener('keydown', e => {
+    const sk = styleKey(e); if (sk) { e.preventDefault(); e.stopPropagation(); setTextProp(el, it, sk, !it[sk]); return; }
     if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); t.blur(); }
     e.stopPropagation();
   });
@@ -793,6 +946,20 @@ function editText(el, it) {
 function select(id) {
   state.sel = id;
   $$('.item').forEach(n => n.classList.toggle('sel', n.dataset.id == id));
+  if (id == null) closeFontMenu();
+  const el = $(`.item.sel[data-id="${id}"]`); if (el) fitBar(el);
+}
+// keep the formatting bar inside the visible area: shift it left near the right edge, flip it below near the top
+function fitBar(el) {
+  const bar = el.querySelector('.tbar'); if (!bar) return;
+  bar.style.left = ''; bar.classList.remove('below');
+  const r = bar.getBoundingClientRect(), v = viewer.getBoundingClientRect();
+  if (!r.width) return;
+  let dx = 0;
+  if (r.right > v.right - 14) dx = r.right - (v.right - 14);
+  if (r.left - dx < v.left + 8) dx = r.left - (v.left + 8);
+  if (dx) bar.style.left = (-2 - dx) + 'px';
+  if (r.top < v.top + 6) bar.classList.add('below');
 }
 function removeItem(id) {
   const before = snap();
@@ -805,18 +972,18 @@ function removeItem(id) {
 const ghost = $('#ghost');
 function startPlacing(p) {
   if (!state.doc) return;
-  if (state.encrypted) { toast('Documentul are restricții de securitate și nu poate fi modificat.', true); return; }
+  if (state.encrypted) { toast('This document has security restrictions and can’t be modified.', true); return; }
   closePop();
   if (state.mode) Tools.closePanel();
   state.pending = p;
-  $('#hint').innerHTML = 'Click pe pagină ca să plasezi · <b>Esc</b> pentru anulare';
+  $('#hint').innerHTML = 'Click on the page to place it · <b>Esc</b> to cancel';
   ghost.innerHTML = '';
   if (p.type === 'image') {
     const w = 150 * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
     const img = new Image(); img.src = p.src; ghost.append(img);
   } else {
     ghost.style.width = ghost.style.height = 'auto';
-    const t = document.createElement('span'); t.className = 'txt'; t.textContent = p.text; t.style.fontSize = suggestFontSize(currentPageIndex(), 0) * state.scale + 'px'; ghost.append(t);
+    const t = document.createElement('span'); t.className = 'txt'; const g = { ...textStyleDefaults(), text: p.text, fontSize: suggestFontSize(currentPageIndex(), 0) }; t.textContent = shownText(g); styleTxt(t, g, state.scale); ghost.append(t);
   }
   viewer.classList.add('placing'); $('#hint').classList.add('show');
 }
@@ -845,8 +1012,8 @@ function onLayerClick(e) {
     const w = Math.min(150, pg.w * 0.45), h = w / p.ratio;
     it = { id: ++uid, page: pageIdx, type: 'image', src: p.src, w, h, x: px - w / 2, y: py - h / 2 };
   } else {
-    const fs = suggestFontSize(pageIdx, py), style = store.get('textStyle', {});
-    it = { id: ++uid, page: pageIdx, type: 'text', text: p.text, fontSize: fs, color: style.color || '#111111', w: 0, h: 0, x: px, y: py - fs * 0.62 };
+    const fs = suggestFontSize(pageIdx, py);
+    it = { id: ++uid, page: pageIdx, type: 'text', text: p.text, fontSize: fs, ...textStyleDefaults(), w: 0, h: 0, x: px, y: py - fs * 0.62 };
     if (p.date) { it.date = p.date; it.fmt = p.fmt; }
   }
   state.items.push(it); state.sel = it.id;
@@ -862,14 +1029,14 @@ const saveLib = l => store.set('semnaturi', l);
 function closePop() { $('#sigPop').classList.remove('show'); }
 function openPop() {
   const pop = $('#sigPop'), lib = loadLib();
-  pop.innerHTML = lib.length ? '' : '<div class="none">Nu ai încă nicio semnătură salvată.</div>';
+  pop.innerHTML = lib.length ? '' : '<div class="none">You don’t have any saved signatures yet.</div>';
   lib.forEach(s => {
-    const b = document.createElement('button'); b.className = 'sig'; b.title = 'Plasează pe document';
-    const img = new Image(); img.src = s.src; img.alt = 'semnătură'; b.append(img);
+    const b = document.createElement('button'); b.className = 'sig'; b.title = 'Place on the document';
+    const img = new Image(); img.src = s.src; img.alt = 'signature'; b.append(img);
     b.onclick = () => startPlacing({ type: 'image', src: s.src, ratio: s.ratio });
     pop.append(b);
   });
-  const add = document.createElement('button'); add.className = 'btn addsig'; add.innerHTML = icon('plus') + 'Adaugă semnătură';
+  const add = document.createElement('button'); add.className = 'btn addsig'; add.innerHTML = icon('plus') + 'Add signature';
   add.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig })); };
   pop.append(add);
   const r = $('#signBtn').getBoundingClientRect();
@@ -885,7 +1052,7 @@ let tab = 'type', color = COLORS[0], font = store.get('font', FONTS[0].f), strok
 const pad = $('#pad'), pctx = pad.getContext('2d');
 function openModal(cb) {
   onSig = cb; strokes = []; uploadSrc = null;
-  $('#upPreview').textContent = 'Alege o poză clară cu semnătura pe hârtie albă'; $('#imgIn').value = '';
+  $('#upPreview').textContent = 'Choose a clear photo of your signature on white paper'; $('#imgIn').value = '';
   $('#typeIn').value = store.get('name', '');
   $('#modal').classList.add('show');
   setTab(tab); drawFonts();
@@ -1001,7 +1168,7 @@ function drawColors() {
 }
 function drawFonts() {
   const box = $('#fonts'); box.innerHTML = '';
-  const raw = $('#typeIn').value.trim() || 'Semnătura ta';
+  const raw = $('#typeIn').value.trim() || 'Your signature';
   FONTS.forEach(({ f }) => {
     const b = document.createElement('button'); b.className = 'fontopt' + (f === font ? ' on' : '');
     b.style.fontFamily = `"${f}"`; b.style.color = color; b.textContent = fixText(raw, f);
@@ -1013,29 +1180,40 @@ function drawFonts() {
 }
 async function useSignature() {
   const sig = await buildSignature();
-  if (!sig) { toast(tab === 'type' ? 'Scrie-ți numele mai întâi.' : tab === 'draw' ? 'Desenează semnătura mai întâi.' : 'Alege o imagine mai întâi.', true); return; }
+  if (!sig) { toast(tab === 'type' ? 'Type your name first.' : tab === 'draw' ? 'Draw your signature first.' : 'Choose an image first.', true); return; }
   if (tab === 'type') store.set('name', $('#typeIn').value.trim());
   const lib = loadLib(); lib.unshift(sig); saveLib(lib.slice(0, 12));
   const cb = onSig; closeModal();
-  if (cb) cb(sig); else { refreshHome(); toast('Semnătura a fost salvată.'); }
+  if (cb) cb(sig); else { refreshHome(); toast('Signature saved.'); }
 }
 
 /* ================= export ================= */
+// Draws a text box exactly as the page shows it (same line box as CSS line-height 1.25), at 4× for print sharpness.
 function textToPng(it) {
-  const k = 4, fs = it.fontSize * k, lh = fs * 1.25, f = `${fs}px Inter, Arial, sans-serif`;
-  const lines = it.text.split('\n');
+  const k = 4, fs = it.fontSize * k, lh = fs * 1.25, f = textFont(it, fs);
+  const lines = shownText(it).split('\n');
   const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
   ctx.font = f;
-  cv.width = Math.max(1, Math.ceil(Math.max(...lines.map(l => ctx.measureText(l).width))));
-  cv.height = Math.ceil(lh * lines.length);
-  ctx.font = f; ctx.fillStyle = it.color; ctx.textBaseline = 'middle';
-  lines.forEach((l, i) => ctx.fillText(l, 0, lh * i + lh / 2));
+  const m = ctx.measureText('Hg'), asc = m.fontBoundingBoxAscent ?? fs * 0.9, desc = m.fontBoundingBoxDescent ?? fs * 0.25;
+  const widths = lines.map(l => ctx.measureText(l).width), maxW = Math.max(1, ...widths);
+  const [px, py] = textPad(it).map(v => v * k);
+  cv.width = Math.ceil(maxW + 2 * px); cv.height = Math.ceil(lh * lines.length + 2 * py);
+  if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(0, 0, cv.width, cv.height); }
+  ctx.font = f; ctx.fillStyle = it.color || '#111111'; ctx.textBaseline = 'alphabetic';
+  const ax = { left: 0, center: 0.5, right: 1 }[it.align || 'left'] ?? 0;
+  lines.forEach((l, i) => {
+    const x = px + (maxW - widths[i]) * ax, base = py + lh * i + (lh - (asc + desc)) / 2 + asc;
+    ctx.fillText(l, x, base);
+    if (it.underline && widths[i]) ctx.fillRect(x, base + fs * 0.1, widths[i], Math.max(1, fs * 0.065));
+  });
   return { src: cv.toDataURL('image/png'), w: cv.width / k, h: cv.height / k };
 }
 // Bake overlay items into PDF bytes: signatures/texts as images, then real redaction.
 async function renderItemsInto(bytes, items) {
-  await document.fonts.ready;
   const marks = items.filter(i => i.type !== 'redact'), reds = items.filter(i => i.type === 'redact');
+  // a font is only downloaded when something uses it: make sure every text's font is ready before drawing
+  await Promise.all(marks.filter(i => i.type === 'text').map(i => document.fonts.load(textFont(i, 40), shownText(i)).catch(() => {})));
+  await document.fonts.ready;
   let b = bytes;
   if (marks.length) {
     const { degrees } = PDFLib;
@@ -1053,28 +1231,29 @@ async function renderItemsInto(bytes, items) {
   if (reds.length) {
     const map = new Map();
     for (const r of reds) { if (!map.has(r.page)) map.set(r.page, []); map.get(r.page).push(r); }
-    b = await PDFOps.redact(b, map, 200, f => busy('Se aplică redactarea…', f));
+    b = await PDFOps.redact(b, map, 200, f => busy('Applying redactions…', f));
   }
   return b;
 }
 // The final PDF: working document + placed items (+ password if set).
 async function buildOutput({ protect = true } = {}) {
   let b = state.bytes;
+  if (state.form?.size) b = await PDFOps.fillForm(b, state.form);        // values typed into the PDF's own form fields
   if (state.items.length) b = await renderItemsInto(b, state.items);
   if (state.ocr.size) {
     const exclude = new Map();
     for (const r of state.items.filter(i => i.type === 'redact')) { if (!exclude.has(r.page)) exclude.set(r.page, []); exclude.get(r.page).push(r); }
     b = await PDFOps.addTextLayer(b, state.ocr, exclude);
   }
-  if (protect && state.protect) { busy('Se criptează documentul…'); b = await PDFOps.protect(b, state.protect); }
+  if (protect && state.protect) { busy('Encrypting the document…'); b = await PDFOps.protect(b, state.protect); }
   return b;
 }
 function outputName(suffix) {
-  const base = state.name.replace(/\.(pdf|docx?|odt|rtf)$/i, '').replace(/-(semnat|editat|protejat|redactat)$/i, '');
+  const base = state.name.replace(/\.(pdf|docx?|odt|rtf)$/i, '').replace(/-(semnat|editat|protejat|redactat|signed|edited|protected|redacted)$/i, '');
   if (suffix) return `${base}-${suffix}.pdf`;
   if (state.isNew) return base + '.pdf';
-  const s = state.protect ? 'protejat' : state.items.some(i => i.type === 'redact') ? 'redactat'
-    : state.items.some(i => i.type === 'image') ? 'semnat' : 'editat';
+  const s = state.protect ? 'protected' : state.items.some(i => i.type === 'redact') ? 'redacted'
+    : state.items.some(i => i.type === 'image') ? 'signed' : 'edited';
   return `${base}-${s}.pdf`;
 }
 async function saveBytes(name, bytes, kind = 'pdf') {
@@ -1087,25 +1266,81 @@ async function saveBytes(name, bytes, kind = 'pdf') {
   if (kind === 'pdf') memAdd(name, bytes);
   return { name, path: null };
 }
+// A document opened from disk can be saved over the original or as a copy; new documents (merge, Word → PDF) always get a name.
+const canReplace = () => !!(desk?.writePdf && state.path && !state.path.startsWith('mem:') && !state.isNew);
+// Returns true when the document was saved.
 async function savePdf() {
-  if (!state.doc || state.saving) return;
-  if (state.encrypted) { toast('Documentul are restricții de securitate și nu poate fi modificat.', true); return; }
-  if (!isDirty() && !state.items.length) { toast('Nu ai făcut nicio modificare de salvat.'); return; }
+  if (!state.doc || state.saving) return false;
+  if (state.encrypted) { toast('This document has security restrictions and can’t be modified.', true); return false; }
+  if (!isDirty() && !state.items.length) { toast('There are no changes to save.'); return false; }
+  let mode = 'copy';
+  if (canReplace()) {
+    mode = await ask({
+      tone: 'save', title: 'Save changes',
+      message: `Update “${state.name}” with your changes, or keep the original as it is and save a copy?`,
+      buttons: [{ label: 'Cancel', value: null, left: true }, { label: 'Save as Copy…', value: 'copy' }, { label: 'Save', value: 'replace', kind: 'primary' }],
+    });
+    if (!mode) return false;
+  }
   if (state.previewBytes) await Tools.applyPending();     // a watermark/numbers preview counts as wanted
   const btn = $('#saveBtn'); state.saving = true; btn.disabled = true;
   try {
-    busy('Se pregătește documentul…');
+    busy('Preparing the document…');
     const out = await buildOutput();
     const version = state.version;
     idle();
-    const r = await saveBytes(outputName(), out, 'pdf');
-    if (!r) return;
-    toast((desk ? 'Salvat: ' : 'Descărcat: ') + r.name);
+    let r;
+    if (mode === 'replace') {
+      busy('Saving…');
+      r = await desk.writePdf(state.path, out, state.thumb);
+      idle();
+      if (r?.error) {
+        toast(r.error === 'locked' ? `Couldn’t save: “${state.name}” is open in another app or is read-only. Try Save as Copy.`
+          : r.error === 'not-allowed' ? 'This file can’t be replaced. Use Save as Copy.' : 'Couldn’t save the PDF: ' + r.error, true);
+        return false;
+      }
+    } else {
+      r = await saveBytes(outputName(), out, 'pdf');
+      if (!r) return false;
+    }
+    toast((desk ? 'Saved: ' : 'Downloaded: ') + r.name);
     state.savedVersion = version; updateDirty();
+    return true;
   } catch (e) {
-    console.error(e); toast('Nu am putut salva PDF-ul: ' + e.message, true);
+    console.error(e); toast('Couldn’t save the PDF: ' + e.message, true);
+    return false;
   } finally { idle(); state.saving = false; btn.disabled = false; }
 }
+
+// Unsaved work when closing a document or the window: Save / Don't Save / Cancel.
+async function confirmDiscard(list) {
+  const one = list.length === 1;
+  const v = await ask({
+    title: one ? `Save changes to “${list[0].name}”?` : `You have unsaved changes in ${list.length} documents`,
+    message: one ? 'If you don’t save, the signatures, text and edits you added will be lost.'
+      : 'If you close without saving, the signatures, text and edits you added to them will be lost.',
+    items: one ? null : list.map(t => t.name),
+    buttons: one
+      ? [{ label: 'Don’t Save', value: 'discard', kind: 'danger', left: true }, { label: 'Cancel', value: null }, { label: 'Save…', value: 'save', kind: 'primary' }]
+      : [{ label: 'Close Without Saving', value: 'discard', kind: 'danger', left: true }, { label: 'Cancel', value: null }, { label: 'Review', value: 'review', kind: 'primary' }],
+  });
+  if (v === 'discard') return true;
+  if (v === 'save' || v === 'review') {
+    if (activeTab !== list[0] || onHome()) await activateTab(list[0]);
+    if (v === 'save') return await savePdf() && !tabDirty(list[0]);
+  }
+  return false;
+}
+let closingWindow = false;
+desk?.onCloseRequest?.(async () => {
+  if (closingWindow) return;
+  closingWindow = true;
+  try {
+    const list = tabs.filter(tabDirty);
+    // true = the changes were saved (single document) or the user chose to discard them
+    desk.closeAnswer(!list.length || await confirmDiscard(list));
+  } finally { closingWindow = false; }
+});
 
 /* ================= wiring ================= */
 $$('.navitem').forEach(n => n.onclick = () => setView(n.dataset.view));
@@ -1121,7 +1356,7 @@ $('#dateBtn').onclick = () => placeDate(dateFormat());
 $('#dateFmtBtn').dataset.menu = '1';
 $('#dateFmtBtn').onclick = e => {
   const cur = dateFormat(), now = Date.now();
-  Tools.showMenu(e.currentTarget, [{ head: 'Formatul datei (îl țin minte)' }, ...DATE_FORMATS.map(f => ({
+  Tools.showMenu(e.currentTarget, [{ head: 'Date format (remembered)' }, ...DATE_FORMATS.map(f => ({
     label: f.f(new Date(now)), icon: f.id === cur ? 'check' : null, action: () => { store.set('dateFormat', f.id); placeDate(f.id); },
   }))]);
 };
@@ -1191,6 +1426,8 @@ document.addEventListener('keydown', e => {
   }
   if (editing || $('#modal').classList.contains('show') || !state.doc || onHome()) return;
   const it = state.items.find(i => i.id === state.sel);
+  const sk = it?.type === 'text' && styleKey(e);
+  if (sk) { e.preventDefault(); const el = $(`.item[data-id="${it.id}"]`); if (el) setTextProp(el, it, sk, !it[sk]); return; }
   if (it && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeItem(it.id); return; }
   if (it && e.key.startsWith('Arrow')) {
     e.preventDefault();
@@ -1213,7 +1450,7 @@ window.addEventListener('drop', async e => {
   if (onHome && state.view === 'merge') return Tools.mergeAddBrowserFiles([...e.dataTransfer.files]);
   if (onHome && state.view === 'word2pdf') return Tools.wordFromBrowserFile(e.dataTransfer.files[0]);
   const file = [...e.dataTransfer.files].find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-  if (!file) { if (e.dataTransfer.files.length) toast('Poți deschide doar fișiere PDF.', true); return; }
+  if (!file) { if (e.dataTransfer.files.length) toast('Only PDF files can be opened.', true); return; }
   if (desk?.pathForFile) { const p = desk.pathForFile(file); if (p) return openDocument(await desk.openPath(p)); }
   openBrowserFile(file);
 });

@@ -64,10 +64,10 @@ const OCR = (() => {
     const id = ++runId, doc = state.doc; running = true;
     let done = 0;
     try {
-      chip(`Se pregătește recunoașterea textului…`, { busy: true });
+      chip(`Preparing text recognition…`, { busy: true });
       for (const i of indices) {
         if (id !== runId || state.doc !== doc) return;
-        chip(`Recunosc textul… ${done + 1}/${indices.length}`, { busy: true, title: 'Paginile scanate devin text pe care îl poți selecta, căuta și exporta' });
+        chip(`Recognizing text… ${done + 1}/${indices.length}`, { busy: true, title: 'Scanned pages become text you can select, search and export' });
         const p = state.pages[i]; if (!p) continue;
         const res = await recognize(p);
         if (id !== runId || state.doc !== doc) return;
@@ -76,13 +76,13 @@ const OCR = (() => {
         done++;
       }
       const words = [...state.ocr.values()].reduce((a, r) => a + r.lines.reduce((b, l) => b + l.words.length, 0), 0);
-      chip(words ? `Text recunoscut · ${indices.length} ${indices.length === 1 ? 'pagină' : 'pagini'}` : 'Nu am găsit text în paginile scanate', { title: 'Poți selecta, copia și căuta textul; se salvează și în PDF.' });
+      chip(words ? `Text recognized · ${indices.length} ${indices.length === 1 ? 'page' : 'pages'}` : 'No text found on the scanned pages', { title: 'You can select, copy and search the text; it’s also saved in the PDF.' });
       setTimeout(() => { if (id === runId) chip(null); }, 6000);
       if (typeof Tools !== 'undefined') Tools.afterReload();
       if (typeof Nav !== 'undefined') Nav.refresh();
     } catch (e) {
       console.error(e);
-      if (id === runId) chip('Recunoașterea textului nu a reușit — încearcă din nou', { action: () => start(true) });
+      if (id === runId) chip('Text recognition failed — try again', { action: () => start(true) });
     } finally { if (id === runId) running = false; }
   }
 
@@ -96,9 +96,9 @@ const OCR = (() => {
       try { if (!(await pageHasText(state.pages[i])) && (force || await pageHasImage(state.pages[i]))) todo.push(i); } catch {}
       if (state.doc !== doc || id !== runId) return;
     }
-    if (!todo.length) { if (force) toast('Documentul are deja text, nu e nevoie de recunoaștere.'); return; }
+    if (!todo.length) { if (force) toast('The document already has text; no recognition needed.'); return; }
     if (todo.length > AUTO_LIMIT && !force) {
-      chip(`${todo.length} pagini scanate · Recunoaște textul`, { action: () => run(todo), title: 'Pornește recunoașterea textului (OCR)' });
+      chip(`${todo.length} scanned pages · Recognize text`, { action: () => run(todo), title: 'Start text recognition (OCR)' });
       return;
     }
     run(todo);

@@ -4,7 +4,8 @@ Aplicație desktop (macOS și Windows) pentru lucrul cu PDF-uri: semnare, unelte
 
 ## Funcții
 
-- **Semnează**: semnătură scrisă (25 de fonturi de mână), desenată sau din poză; text și dată (9 formate, mărime potrivită automat cu textul documentului)
+- **Semnează**: semnătură scrisă (25 de fonturi de mână), desenată sau din poză; text și dată cu formatare completă (font, mărime, îngroșat, înclinat, subliniat, aliniere, culoare, fundal alb sau evidențiere), 9 formate de dată
+- **Completare automată**: „My Details” (nume, e-mail, telefon, adresă), sugestii în timp ce scrii, formulare PDF completabile direct pe pagină și „Auto-fill” care pune datele lângă etichete ca „Name: ____”
 - **Text selectabil** în orice PDF și **OCR offline** pentru scanări (model românesc, citește și engleză): textul recunoscut poate fi selectat, căutat, redactat și se salvează în PDF
 - **Pagini**: organizare cu miniaturi — reordonare prin tragere, rotire, ștergere, extragere, inserare alt PDF
 - **Îmbină / Împarte** (pe intervale, la fiecare N pagini sau automat pe capitole din cuprins)
@@ -28,7 +29,7 @@ npm start          # pornește aplicația
 ```bash
 npm run app:install    # construiește versiunea universală și o instalează în Aplicații (înlocuiește versiunea veche)
 npm run dist:mac       # release/EverythingPDF-<versiune>-Mac.dmg (universal: Apple Silicon + Intel)
-npm run dist:win-zip   # release/…-Windows-x64-portabil.zip și -arm64-portabil.zip
+npm run dist:win-zip   # release/…-Windows-x64-portable.zip și -arm64-portable.zip
 npm run dist:win       # installer .exe (NSIS) — pe Mac cu Apple Silicon necesită Rosetta
 ```
 

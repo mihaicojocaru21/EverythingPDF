@@ -42,8 +42,10 @@ function touchRecent(filePath, size) {
 function notifyRecents() { if (win && rendererReady) win.webContents.send('recents-changed'); }
 const isKnown = p => recents.some(r => r.path === p);
 
+const openedPaths = new Set();     // files the user opened in this session: the only ones "Save" may overwrite
 async function readPdf(filePath) {
   const bytes = await fs.readFile(filePath);
+  openedPaths.add(filePath);
   lastDir = path.dirname(filePath);
   touchRecent(filePath, bytes.length);
   return { name: path.basename(filePath), path: filePath, bytes: new Uint8Array(bytes) };
@@ -65,7 +67,7 @@ async function sendFile(filePath) {
   try {
     win.webContents.send('open-file', await readPdf(filePath));
   } catch (e) {
-    dialog.showErrorBox('Nu am putut deschide fișierul', String(e.message || e));
+    dialog.showErrorBox('Couldn’t open the file', String(e.message || e));
   }
 }
 
@@ -89,7 +91,7 @@ const overlay = () => nativeTheme.shouldUseDarkColors
   ? { color: '#26272b', symbolColor: '#ececef', height: HEADER_H - 1 }
   : { color: '#ffffff', symbolColor: '#1d1f23', height: HEADER_H - 1 };
 nativeTheme.on('updated', () => { if (win && !isMac) try { win.setTitleBarOverlay(overlay()); } catch {} });
-let quitting = false;
+let quitting = false, allowClose = false;
 app.on('before-quit', () => { quitting = true; });
 
 // hidden: prepare a window in the background (after the user closes the last one on macOS),
@@ -118,13 +120,16 @@ function createWindow({ hidden = false } = {}) {
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  allowClose = false;
   win.on('close', e => {
-    if (!dirty) return;
+    if (!dirty || allowClose) return;
+    e.preventDefault();
+    if (rendererReady) { win.webContents.send('close-request'); return; }   // the app asks in its own dialog
     const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning', buttons: ['Închide fără salvare', 'Anulează'], defaultId: 1, cancelId: 1,
-      message: 'Ai modificări nesalvate', detail: 'Semnăturile adăugate se pierd dacă închizi acum.',
+      type: 'warning', buttons: ['Close without saving', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'You have unsaved changes', detail: 'If you close now, your edits will be lost.',
     });
-    if (choice === 1) e.preventDefault(); else dirty = false;
+    if (choice === 0) { allowClose = true; dirty = false; quitting ? app.quit() : win.close(); } else quitting = false;
   });
   win.on('closed', () => {
     win = null; rendererReady = false;
@@ -138,11 +143,17 @@ ipcMain.on('renderer-ready', () => {
   pendingFiles.splice(0).forEach(sendFile);
 });
 ipcMain.on('set-dirty', (_e, v) => { dirty = !!v; if (win && isMac) win.setDocumentEdited(dirty); });
+// answer to 'close-request': true = close (changes saved or discarded), false = stay
+ipcMain.on('close-answer', (_e, ok) => {
+  if (!win) return;
+  if (ok) { allowClose = true; dirty = false; if (quitting) app.quit(); else win.close(); }
+  else quitting = false;
+});
 
 ipcMain.handle('open-pdf', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Deschide PDF', defaultPath: lastDir,
-    filters: [{ name: 'Documente PDF', extensions: ['pdf'] }], properties: ['openFile'],
+    title: 'Open PDF', defaultPath: lastDir,
+    filters: [{ name: 'PDF Documents', extensions: ['pdf'] }], properties: ['openFile'],
   });
   if (r.canceled || !r.filePaths[0]) return null;
   return readPdf(r.filePaths[0]);
@@ -155,8 +166,8 @@ ipcMain.handle('open-path', async (_e, p) => {          // a PDF dropped onto th
 
 ipcMain.handle('save-pdf', async (_e, name, bytes, thumb) => {
   const r = await dialog.showSaveDialog(win, {
-    title: 'Salvează PDF semnat', defaultPath: path.join(lastDir, name),
-    filters: [{ name: 'Document PDF', extensions: ['pdf'] }],
+    title: 'Save PDF', defaultPath: path.join(lastDir, name),
+    filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
   });
   if (r.canceled || !r.filePath) return null;
   const buf = Buffer.from(bytes);
@@ -167,6 +178,24 @@ ipcMain.handle('save-pdf', async (_e, name, bytes, thumb) => {
     const e = recents.find(x => x.path === r.filePath); if (e) { e.thumb = thumb; saveRecents(); notifyRecents(); }
   }
   return { path: r.filePath, name: path.basename(r.filePath) };
+});
+
+// "Save" on an opened document: replace the original file. Written to a temp file first and then renamed,
+// so a failure (disk full, file locked by another app) never leaves a half-written PDF behind.
+ipcMain.handle('write-pdf', async (_e, filePath, bytes, thumb) => {
+  if (typeof filePath !== 'string' || !/\.pdf$/i.test(filePath) || !(openedPaths.has(filePath) || isKnown(filePath))) return { error: 'not-allowed' };
+  const buf = Buffer.from(bytes), tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.tmp`);
+  try {
+    await fs.writeFile(tmp, buf);
+    try { await fs.rename(tmp, filePath); }
+    catch { await fs.copyFile(tmp, filePath); await fs.rm(tmp, { force: true }); }   // Windows: rename over a file can fail; copy keeps it simple
+  } catch (e) {
+    fs.rm(tmp, { force: true }).catch(() => {});
+    return { error: e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES' ? 'locked' : (e.message || String(e)) };
+  }
+  touchRecent(filePath, buf.length);
+  if (typeof thumb === 'string' && thumb.startsWith('data:image/')) { const r = recents.find(x => x.path === filePath); if (r) { r.thumb = thumb; saveRecents(); notifyRecents(); } }
+  return { path: filePath, name: path.basename(filePath) };
 });
 
 ipcMain.handle('recents-list', async () => {
@@ -188,14 +217,14 @@ ipcMain.handle('show-in-folder', (_e, p) => { if (isKnown(p)) shell.showItemInFo
 
 /* ---------------- generic files (merge inputs, Word files, outputs) ---------------- */
 const FILTERS = {
-  pdf: [{ name: 'Documente PDF', extensions: ['pdf'] }],
-  word: [{ name: 'Documente Word', extensions: ['docx', 'doc', 'odt', 'rtf'] }],
-  docx: [{ name: 'Document Word', extensions: ['docx'] }],
-  zip: [{ name: 'Arhivă ZIP', extensions: ['zip'] }],
+  pdf: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+  word: [{ name: 'Word Documents', extensions: ['docx', 'doc', 'odt', 'rtf'] }],
+  docx: [{ name: 'Word Document', extensions: ['docx'] }],
+  zip: [{ name: 'ZIP Archive', extensions: ['zip'] }],
 };
 ipcMain.handle('pick-files', async (_e, kind, multi) => {
   const r = await dialog.showOpenDialog(win, {
-    title: kind === 'word' ? 'Alege documentul Word' : 'Alege fișiere PDF', defaultPath: lastDir,
+    title: kind === 'word' ? 'Choose a Word document' : 'Choose PDF files', defaultPath: lastDir,
     filters: FILTERS[kind] || FILTERS.pdf, properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
   });
   if (r.canceled) return [];
@@ -203,7 +232,7 @@ ipcMain.handle('pick-files', async (_e, kind, multi) => {
   return Promise.all(r.filePaths.map(async p => ({ name: path.basename(p), path: p, bytes: new Uint8Array(await fs.readFile(p)) })));
 });
 ipcMain.handle('save-file', async (_e, name, bytes, kind, thumb) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Salvează', defaultPath: path.join(lastDir, name), filters: FILTERS[kind] || FILTERS.pdf });
+  const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(lastDir, name), filters: FILTERS[kind] || FILTERS.pdf });
   if (r.canceled || !r.filePath) return null;
   const buf = Buffer.from(bytes);
   await fs.writeFile(r.filePath, buf);
@@ -216,7 +245,7 @@ ipcMain.handle('save-file', async (_e, name, bytes, kind, thumb) => {
   return { path: r.filePath, name: path.basename(r.filePath) };
 });
 ipcMain.handle('save-files', async (_e, files) => {        // several outputs (split) → pick a folder
-  const r = await dialog.showOpenDialog(win, { title: 'Alege folderul în care salvez fișierele', defaultPath: lastDir, properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Salvează aici' });
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the files', defaultPath: lastDir, properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save Here' });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = r.filePaths[0]; let first = null;
   for (const f of files) {
@@ -287,47 +316,47 @@ function buildMenu() {
   const undoRedo = cmd => (_m, w) => w && w.webContents.send('menu', cmd);
   const template = [
     ...(isMac ? [{ label: APP_NAME, submenu: [
-      { role: 'about', label: `Despre ${APP_NAME}` }, { type: 'separator' },
-      { role: 'hide', label: `Ascunde ${APP_NAME}` }, { role: 'hideOthers', label: 'Ascunde celelalte' }, { role: 'unhide', label: 'Arată tot' },
-      { type: 'separator' }, { role: 'quit', label: `Ieși din ${APP_NAME}` },
+      { role: 'about', label: `About ${APP_NAME}` }, { type: 'separator' },
+      { role: 'hide', label: `Hide ${APP_NAME}` }, { role: 'hideOthers', label: 'Hide Others' }, { role: 'unhide', label: 'Show All' },
+      { type: 'separator' }, { role: 'quit', label: `Quit ${APP_NAME}` },
     ] }] : []),
-    { label: 'Fișier', submenu: [
-      { label: 'Deschide…', accelerator: 'CmdOrCtrl+O', click: send('open') },
-      { label: 'Acasă', accelerator: 'CmdOrCtrl+Shift+H', click: send('home') },
+    { label: 'File', submenu: [
+      { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
+      { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: send('home') },
       { type: 'separator' },
-      { label: 'Salvează PDF semnat…', accelerator: 'CmdOrCtrl+S', click: send('save') },
+      { label: 'Save…', accelerator: 'CmdOrCtrl+S', click: send('save') },
       { type: 'separator' },
-      { label: 'Semnătură nouă…', accelerator: 'CmdOrCtrl+Shift+N', click: send('signature') },
+      { label: 'New Signature…', accelerator: 'CmdOrCtrl+Shift+N', click: send('signature') },
       { type: 'separator' },
-      { label: 'Închide documentul', accelerator: 'CmdOrCtrl+W', click: send('closeTab') },
-      isMac ? { role: 'close', label: 'Închide fereastra', accelerator: 'Cmd+Shift+W' } : { role: 'quit', label: 'Ieșire' },
+      { label: 'Close Document', accelerator: 'CmdOrCtrl+W', click: send('closeTab') },
+      isMac ? { role: 'close', label: 'Close Window', accelerator: 'Cmd+Shift+W' } : { role: 'quit', label: 'Exit' },
     ] },
-    { label: 'Editare', submenu: [
-      { label: 'Anulează', accelerator: 'CmdOrCtrl+Z', click: undoRedo('undo') },
-      { label: 'Refă', accelerator: isMac ? 'Cmd+Shift+Z' : 'Ctrl+Y', click: undoRedo('redo') },
+    { label: 'Edit', submenu: [
+      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: undoRedo('undo') },
+      { label: 'Redo', accelerator: isMac ? 'Cmd+Shift+Z' : 'Ctrl+Y', click: undoRedo('redo') },
       { type: 'separator' },
-      { role: 'cut', label: 'Taie' }, { role: 'copy', label: 'Copiază' }, { role: 'paste', label: 'Lipește' },
-      { role: 'selectAll', label: 'Selectează tot' },
+      { role: 'cut', label: 'Cut' }, { role: 'copy', label: 'Copy' }, { role: 'paste', label: 'Paste' },
+      { role: 'selectAll', label: 'Select All' },
     ] },
-    { label: 'Vizualizare', submenu: [
-      { label: 'Mărește', accelerator: 'CmdOrCtrl+=', click: send('zoomIn') },
-      { label: 'Micșorează', accelerator: 'CmdOrCtrl+-', click: send('zoomOut') },
-      { label: 'Potrivește pe lățime', accelerator: 'CmdOrCtrl+0', click: send('zoomFit') },
+    { label: 'View', submenu: [
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: send('zoomIn') },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: send('zoomOut') },
+      { label: 'Fit to Width', accelerator: 'CmdOrCtrl+0', click: send('zoomFit') },
       { type: 'separator' },
-      { label: 'Documentul următor', accelerator: 'Ctrl+Tab', click: send('nextTab') },
-      { label: 'Documentul anterior', accelerator: 'Ctrl+Shift+Tab', click: send('prevTab') },
+      { label: 'Next Document', accelerator: 'Ctrl+Tab', click: send('nextTab') },
+      { label: 'Previous Document', accelerator: 'Ctrl+Shift+Tab', click: send('prevTab') },
       { type: 'separator' },
-      { role: 'togglefullscreen', label: 'Ecran complet' },
+      { role: 'togglefullscreen', label: 'Enter Full Screen' },
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
-    { role: 'windowMenu', label: 'Fereastră' },
+    { role: 'windowMenu', label: 'Window' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 app.whenReady().then(() => {
   loadRecents();
-  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion(), copyright: 'Semnează documente PDF local, fără internet.' });
+  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion(), copyright: 'Sign and edit PDFs on your computer, offline.' });
   buildMenu();
   createWindow();
   app.on('activate', () => showWindow());

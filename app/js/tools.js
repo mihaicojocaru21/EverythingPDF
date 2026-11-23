@@ -58,7 +58,7 @@ const Tools = (() => {
   function openPanel(name) {
     if (!state.doc) return;
     if (panel?.name === name) return closePanel();
-    if (state.encrypted && !['word', 'toc'].includes(name)) { toast('Documentul are restricții de securitate de la autor și nu poate fi modificat.', true); return; }
+    if (state.encrypted && !['word', 'toc'].includes(name)) { toast('The author restricted this document, so it can’t be modified.', true); return; }
     closeOrganizer(); closePanel(); stopPlacing(); closePop();
     const def = PANELS[name];
     panel = { name, def };
@@ -86,7 +86,7 @@ const Tools = (() => {
   }
   async function applyPending() { if (panel?.def.apply) await panel.def.apply(); }
   const footButtons = (foot, primaryLabel, onPrimary, { cancel = true } = {}) => {
-    if (cancel) foot.append(h('button', { class: 'btn', onclick: closePanel }, 'Anulează'));
+    if (cancel) foot.append(h('button', { class: 'btn', onclick: closePanel }, 'Cancel'));
     const b = h('button', { class: 'btn primary', onclick: onPrimary }, primaryLabel);
     foot.append(b); return b;
   };
@@ -111,7 +111,7 @@ const Tools = (() => {
         if (!Array.isArray(dest)) continue;
         const ref = dest[0];
         const idx = typeof ref === 'number' ? ref : await state.doc.getPageIndex(ref);
-        res.push({ title: item.title || 'Capitol', start: idx });
+        res.push({ title: item.title || 'Chapter', start: idx });
       }
       const uniq = []; for (const c of res.sort((a, b) => a.start - b.start)) if (!uniq.length || uniq[uniq.length - 1].start !== c.start) uniq.push(c);
       return uniq.length >= 2 ? uniq : [];
@@ -123,12 +123,12 @@ const Tools = (() => {
 
   /* ---------- table of contents ---------- */
   PANELS.toc = {
-    title: 'Cuprins',
+    title: 'Contents',
     open(body) { this.body = body; this.fill(); },
     async fill() {
       const body = this.body, doc = state.doc;
       body.innerHTML = ''; body.classList.add('tocbody');
-      body.append(h('div', { class: 'note' }, 'Caut cuprinsul…'));
+      body.append(h('div', { class: 'note' }, 'Looking for the table of contents…'));
       const outline = await Nav.outline();
       const toc = outline ? null : await Nav.scanToc();
       if (doc !== state.doc || panel?.name !== 'toc') return;
@@ -136,7 +136,7 @@ const Tools = (() => {
       const list = h('div', { class: 'tocl' });
       const row = (title, depth, target, pageLabel, kids) => {
         const num = h('span', { class: 'tnum' }, pageLabel ?? '');
-        const tw = kids?.length ? h('button', { class: 'ttw', title: 'Arată / ascunde', onclick: e => { e.stopPropagation(); wrap.classList.toggle('open'); } }, ico('down')) : h('span', { class: 'ttw' });
+        const tw = kids?.length ? h('button', { class: 'ttw', title: 'Show / hide', onclick: e => { e.stopPropagation(); wrap.classList.toggle('open'); } }, ico('down')) : h('span', { class: 'ttw' });
         const r = h('div', { class: 'trow', style: `padding-left:${4 + depth * 16}px`, title, onclick: () => Nav.follow(target) }, tw, h('span', { class: 'tt' }, title), num);
         const wrap = h('div', { class: 'tnode' + (depth === 0 && (kids?.length || 0) && openAll ? ' open' : '') }, r);
         if (kids?.length) wrap.append(h('div', { class: 'tkids' }, kids));
@@ -148,17 +148,17 @@ const Tools = (() => {
         const build = (items, depth) => items.map(it => {
           const target = it.dest ? { dest: it.dest } : it.url ? { url: it.url } : { action: it.action };
           const kids = it.items?.length ? build(it.items, depth + 1) : null;
-          const { wrap, num } = row(it.title || '(fără titlu)', depth, target, '', kids);
+          const { wrap, num } = row(it.title || '(untitled)', depth, target, '', kids);
           if (it.dest) Nav.resolveDest(it.dest).then(d => { if (d) num.textContent = d.idx + 1; });
           return wrap;
         });
         list.append(...build(outline, 0));
-        body.append(h('div', { class: 'note' }, 'Semnele de carte ale documentului. Apasă un titlu ca să sari acolo.'), list);
+        body.append(h('div', { class: 'note' }, 'The document’s bookmarks. Click a title to jump there.'), list);
       } else if (toc?.entries.length) {
         for (const e of toc.entries) list.append(row(e.title, /^\s*(\d+\.\d+|[a-z]\)|art\.?\s)/i.test(e.title) ? 1 : 0, { page: e.page, top: e.top }, e.page + 1).wrap);
-        body.append(h('div', { class: 'note' }, 'Am citit cuprinsul tipărit din document. Apasă un titlu (sau direct rândul din pagina de cuprins) ca să sari acolo.'), list);
+        body.append(h('div', { class: 'note' }, 'Read from the printed table of contents. Click a title (or the line on the contents page itself) to jump there.'), list);
       } else {
-        body.append(h('div', { class: 'tocempty' }, ico('list'), h('b', {}, 'Documentul nu are cuprins'), h('span', {}, 'Nu are semne de carte și nu am găsit o pagină de cuprins cu numere de pagină.')));
+        body.append(h('div', { class: 'tocempty' }, ico('list'), h('b', {}, 'No table of contents'), h('span', {}, 'This document has no bookmarks, and no contents page with page numbers was found.')));
       }
     },
     close() { this.body?.classList.remove('tocbody'); },
@@ -166,30 +166,30 @@ const Tools = (() => {
 
   /* ---------- page numbers ---------- */
   PANELS.numbers = {
-    title: 'Numerotare pagini',
+    title: 'Page numbers',
     open(body, foot) {
       const o = { position: 'bc', format: 'n', start: 1, skipFirst: false, size: 10 };
       const run = debounce(() => preview(b => PDFOps.addPageNumbers(b, o)), 220);
       const pos = h('div', { class: 'posgrid' });
       const drawPos = () => {
         pos.innerHTML = '';
-        const b = p => h('button', { class: o.position === p ? 'on' : '', title: 'Poziție', onclick: () => { o.position = p; drawPos(); run(); } }, '1');
+        const b = p => h('button', { class: o.position === p ? 'on' : '', title: 'Position', onclick: () => { o.position = p; drawPos(); run(); } }, '1');
         pos.append(b('tl'), b('tc'), b('tr'), h('div', { class: 'mid' }), b('bl'), b('bc'), b('br'));
       };
       drawPos();
       const fmt = h('select', { class: 'select', onchange: e => { o.format = e.target.value; run(); } },
-        h('option', { value: 'n' }, '1, 2, 3'), h('option', { value: 'nN' }, '1 / 10'), h('option', { value: 'page' }, 'Pagina 1 din 10'), h('option', { value: 'dash' }, '– 1 –'));
+        h('option', { value: 'n' }, '1, 2, 3'), h('option', { value: 'nN' }, '1 / 10'), h('option', { value: 'page' }, 'Page 1 of 10'), h('option', { value: 'dash' }, '– 1 –'));
       const start = h('input', { class: 'input', type: 'number', min: '1', value: '1', oninput: e => { o.start = Math.max(1, parseInt(e.target.value, 10) || 1); run(); } });
       const skip = h('input', { type: 'checkbox', onchange: e => { o.skipFirst = e.target.checked; run(); } });
-      const coverNote = note('Prima pagină pare să fie o copertă, așa că am lăsat-o fără număr.', 'info'); coverNote.hidden = true;
+      const coverNote = note('The first page looks like a cover, so it was left without a number.', 'info'); coverNote.hidden = true;
       body.append(
-        ctl('Poziție', pos), ctl('Format', fmt),
-        ctl('Mărime', seg([['9', 'Mic'], ['10', 'Normal'], ['12', 'Mare']], '10', v => { o.size = +v; run(); })),
-        ctl('Începe de la', start),
-        h('label', { class: 'check' }, skip, 'Fără număr pe prima pagină (copertă)'), coverNote,
-        note('Previzualizarea apare direct în document.'));
-      this.apply = async () => { if (await applyBytes(b => PDFOps.addPageNumbers(b, o), { msg: 'Se adaugă numerele de pagină…' })) closePanel(); };
-      footButtons(foot, 'Aplică', this.apply);
+        ctl('Position', pos), ctl('Format', fmt),
+        ctl('Size', seg([['9', 'Small'], ['10', 'Normal'], ['12', 'Large']], '10', v => { o.size = +v; run(); })),
+        ctl('Start at', start),
+        h('label', { class: 'check' }, skip, 'No number on the first page (cover)'), coverNote,
+        note('The preview appears right in the document.'));
+      this.apply = async () => { if (await applyBytes(b => PDFOps.addPageNumbers(b, o), { msg: 'Adding page numbers…' })) closePanel(); };
+      footButtons(foot, 'Apply', this.apply);
       run();
       detectCover().then(c => { if (c && panel?.name === 'numbers') { o.skipFirst = true; skip.checked = true; coverNote.hidden = false; run(); } });
     },
@@ -197,76 +197,76 @@ const Tools = (() => {
 
   /* ---------- watermark ---------- */
   PANELS.watermark = {
-    title: 'Filigran',
+    title: 'Watermark',
     open(body, foot) {
       const n = state.pages.length;
-      const o = { kind: 'text', text: 'CONFIDENȚIAL', color: '#d64545', angle: 45, opacity: 0.18, scale: 1, layout: 'center', image: null, pagesMode: 'all', range: '' };
+      const o = { kind: 'text', text: 'CONFIDENTIAL', color: '#d64545', angle: 45, opacity: 0.18, scale: 1, layout: 'center', image: null, pagesMode: 'all', range: '' };
       const opts = () => ({ ...o, pages: o.pagesMode === 'range' ? [...new Set(PDFOps.parseRanges(o.range, n).flatMap(PDFOps.rangeToList))] : null });
       const make = async b => { await document.fonts.load('600 40px Inter'); return PDFOps.addWatermark(b, opts()); };
       const run = debounce(() => preview(make), 300);
       const textBox = h('div', { class: 'ctl' },
         h('div', { class: 'lab' }, 'Text'),
         h('input', { class: 'input', value: o.text, maxlength: '60', oninput: e => { o.text = e.target.value; run(); } }),
-        h('div', { class: 'chips' }, ['CONFIDENȚIAL', 'COPIE', 'CIORNĂ', 'APROBAT'].map(t => h('button', { class: 'chip', onclick: () => { o.text = t; textBox.querySelector('input').value = t; run(); } }, t))));
+        h('div', { class: 'chips' }, ['CONFIDENTIAL', 'COPY', 'DRAFT', 'APPROVED'].map(t => h('button', { class: 'chip', onclick: () => { o.text = t; textBox.querySelector('input').value = t; run(); } }, t))));
       const colors = h('div', { class: 'colors' });
       const drawColors = () => { colors.innerHTML = ''; for (const c of ['#888888', '#d64545', '#2f6bf3', '#111111']) colors.append(h('button', { class: 'color' + (c === o.color ? ' on' : ''), style: `background:${c}`, onclick: () => { o.color = c; drawColors(); run(); } })); };
       drawColors();
-      const imgPrev = h('div', { class: 'note' }, 'PNG cu fundal transparent arată cel mai bine.');
+      const imgPrev = h('div', { class: 'note' }, 'A PNG with a transparent background looks best.');
       const imgIn = h('input', { type: 'file', accept: 'image/png,image/jpeg', onchange: e => {
         const f = e.target.files[0]; if (!f) return;
         const r = new FileReader(); r.onload = () => { o.image = r.result; run(); }; r.readAsDataURL(f);
       } });
-      const textOnly = [textBox, ctl('Culoare', colors), ctl('Orientare', seg([['45', 'Diagonal'], ['0', 'Orizontal']], '45', v => { o.angle = +v; run(); }))];
-      const imageOnly = [ctl('Imagine', imgIn, imgPrev)];
-      const rangeIn = h('input', { class: 'input', placeholder: 'ex. 1-3, 5', hidden: true, oninput: e => { o.range = e.target.value; run(); } });
+      const textOnly = [textBox, ctl('Color', colors), ctl('Orientation', seg([['45', 'Diagonal'], ['0', 'Horizontal']], '45', v => { o.angle = +v; run(); }))];
+      const imageOnly = [ctl('Image', imgIn, imgPrev)];
+      const rangeIn = h('input', { class: 'input', placeholder: 'e.g. 1-3, 5', hidden: true, oninput: e => { o.range = e.target.value; run(); } });
       const sync = () => { textOnly.forEach(x => x.hidden = o.kind !== 'text'); imageOnly.forEach(x => x.hidden = o.kind !== 'image'); rangeIn.hidden = o.pagesMode !== 'range'; };
       body.append(
-        seg([['text', 'Text'], ['image', 'Imagine']], 'text', v => { o.kind = v; sync(); if (v === 'text' || o.image) run(); }),
+        seg([['text', 'Text'], ['image', 'Image']], 'text', v => { o.kind = v; sync(); if (v === 'text' || o.image) run(); }),
         ...textOnly, ...imageOnly,
-        ctl('Așezare', seg([['center', 'O dată, centrat'], ['tile', 'Mozaic']], 'center', v => { o.layout = v; run(); })),
-        ctl('Transparență', h('input', { type: 'range', min: '5', max: '70', value: '18', oninput: e => { o.opacity = e.target.value / 100; run(); } })),
-        ctl('Mărime', h('input', { type: 'range', min: '30', max: '150', value: '100', oninput: e => { o.scale = e.target.value / 100; run(); } })),
-        ctl('Pagini', seg([['all', 'Toate'], ['range', 'Doar unele']], 'all', v => { o.pagesMode = v; sync(); run(); }), rangeIn));
+        ctl('Layout', seg([['center', 'Once, centered'], ['tile', 'Tiled']], 'center', v => { o.layout = v; run(); })),
+        ctl('Opacity', h('input', { type: 'range', min: '5', max: '70', value: '18', oninput: e => { o.opacity = e.target.value / 100; run(); } })),
+        ctl('Size', h('input', { type: 'range', min: '30', max: '150', value: '100', oninput: e => { o.scale = e.target.value / 100; run(); } })),
+        ctl('Pages', seg([['all', 'All'], ['range', 'Only some']], 'all', v => { o.pagesMode = v; sync(); run(); }), rangeIn));
       sync();
-      this.apply = async () => { if (await applyBytes(make, { msg: 'Se adaugă filigranul…' })) closePanel(); };
-      footButtons(foot, 'Aplică', this.apply);
+      this.apply = async () => { if (await applyBytes(make, { msg: 'Adding the watermark…' })) closePanel(); };
+      footButtons(foot, 'Apply', this.apply);
       run();
     },
   };
 
   /* ---------- protect ---------- */
   PANELS.protect = {
-    title: 'Protejează cu parolă',
+    title: 'Protect with password',
     open(body, foot) {
       const strength = pw => {
         let s = 0; if (pw.length >= 8) s++; if (pw.length >= 12) s++; if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++;
         return pw.length < 6 ? 0 : s;
       };
-      const pw1 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Parola' });
-      const pw2 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Repetă parola' });
-      const eye = h('button', { class: 'iconbtn', title: 'Arată parola', onclick: () => { const t = pw1.type === 'password' ? 'text' : 'password'; pw1.type = pw2.type = t; } }, ico('eye'));
+      const pw1 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Password' });
+      const pw2 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Repeat password' });
+      const eye = h('button', { class: 'iconbtn', title: 'Show password', onclick: () => { const t = pw1.type === 'password' ? 'text' : 'password'; pw1.type = pw2.type = t; } }, ico('eye'));
       const bar = h('i'), lbl = h('span', { class: 'muted' }, ' ');
       const upd = () => {
         const s = strength(pw1.value);
         bar.style.width = (pw1.value ? Math.max(12, s * 20) : 0) + '%';
         bar.style.background = ['#d64545', '#e5873d', '#e5b53d', '#3aa76d', '#2e8f5b', '#2e8f5b'][s];
-        lbl.textContent = pw1.value ? ['Prea scurtă', 'Slabă', 'Medie', 'Bună', 'Puternică', 'Foarte puternică'][s] : ' ';
+        lbl.textContent = pw1.value ? ['Too short', 'Weak', 'Fair', 'Good', 'Strong', 'Very strong'][s] : ' ';
       };
       pw1.oninput = upd;
       const print = h('input', { type: 'checkbox', checked: true }), copy = h('input', { type: 'checkbox' }), modify = h('input', { type: 'checkbox' });
-      if (state.protect) body.append(note('Documentul va fi salvat protejat cu parolă.', 'info'),
-        h('button', { class: 'btn', onclick: () => { state.protect = null; $('#lockBadge').hidden = true; changed(); closePanel(); toast('Parola a fost eliminată.'); } }, 'Elimină parola'));
+      if (state.protect) body.append(note('The document will be saved with a password.', 'info'),
+        h('button', { class: 'btn', onclick: () => { state.protect = null; $('#lockBadge').hidden = true; changed(); closePanel(); toast('Password removed.'); } }, 'Remove password'));
       body.append(
-        ctl('Parolă pentru deschidere', h('div', { class: 'pwwrap' }, pw1, eye), h('div', { class: 'meter' }, bar), lbl),
-        ctl('Confirmă parola', pw2),
-        ctl('Ce poate face cine are parola',
-          h('label', { class: 'check' }, print, 'Să tipărească documentul'),
-          h('label', { class: 'check' }, copy, 'Să copieze text și imagini'),
-          h('label', { class: 'check' }, modify, 'Să modifice documentul')),
-        note('Criptare AES-256, standardul PDF modern. Dacă uiți parola, documentul nu mai poate fi deschis de nimeni — păstreaz-o undeva sigur.', 'warn'));
-      footButtons(foot, 'Protejează și salvează', async () => {
-        if (pw1.value.length < 4) return toast('Parola trebuie să aibă cel puțin 4 caractere.', true);
-        if (pw1.value !== pw2.value) return toast('Parolele nu coincid.', true);
+        ctl('Password to open', h('div', { class: 'pwwrap' }, pw1, eye), h('div', { class: 'meter' }, bar), lbl),
+        ctl('Confirm password', pw2),
+        ctl('What people with the password can do',
+          h('label', { class: 'check' }, print, 'Print the document'),
+          h('label', { class: 'check' }, copy, 'Copy text and images'),
+          h('label', { class: 'check' }, modify, 'Modify the document')),
+        note('AES-256 encryption, the modern PDF standard. If you forget the password, nobody can open the document — keep it somewhere safe.', 'warn'));
+      footButtons(foot, 'Protect and Save', async () => {
+        if (pw1.value.length < 4) return toast('The password must be at least 4 characters.', true);
+        if (pw1.value !== pw2.value) return toast('The passwords don’t match.', true);
         state.protect = { userPassword: pw1.value, allowPrint: print.checked, allowCopy: copy.checked, allowModify: modify.checked };
         $('#lockBadge').hidden = false; changed(); closePanel();
         await savePdf();
@@ -277,42 +277,42 @@ const Tools = (() => {
 
   /* ---------- compress ---------- */
   PANELS.compress = {
-    title: 'Comprimă PDF',
+    title: 'Compress PDF',
     open(body, foot) {
       let level = 'medium';
-      const info = note('Se analizează documentul…');
+      const info = note('Analyzing the document…');
       const levels = h('div', { class: 'levels' });
-      const L = [['low', 'Ușoară', 'Calitate foarte bună, fișier ceva mai mic.'], ['medium', 'Recomandată', 'Echilibru bun între calitate și mărime.'], ['high', 'Puternică', 'Fișier cât mai mic; pozele pierd din detalii.']];
+      const L = [['low', 'Light', 'Very good quality, a somewhat smaller file.'], ['medium', 'Recommended', 'A good balance of quality and size.'], ['high', 'Strong', 'The smallest file; images lose some detail.']];
       const drawLevels = () => { levels.innerHTML = ''; for (const [v, t, d] of L) levels.append(h('button', { class: 'level' + (v === level ? ' on' : ''), onclick: () => { level = v; drawLevels(); } }, h('b', {}, t), h('small', {}, d))); };
       drawLevels();
       const result = h('div', { class: 'result', hidden: true });
-      body.append(info, ctl('Nivel de compresie', levels), result,
-        note('Textul și graficele rămân vectoriale și perfect clare; se micșorează doar imaginile, iar fișierul e reorganizat eficient.'));
+      body.append(info, ctl('Compression level', levels), result,
+        note('Text and graphics stay vector and perfectly sharp; only images are reduced, and the file is reorganized efficiently.'));
       PDFOps.load(state.bytes).then(pdf => {
         const imgs = PDFOps.countImages(pdf);
-        info.textContent = `Mărime actuală: ${fmtSize(state.bytes.length)} · ${state.pages.length} pagini · ${imgs} ${imgs === 1 ? 'imagine' : 'imagini'}.`;
-        if (!imgs) { info.textContent += ' Documentul are doar text, așa că va scădea puțin.'; }
-        else if (state.bytes.length / state.pages.length > 400e3) { level = 'high'; drawLevels(); info.textContent += ' Pare un document scanat — am ales compresia puternică.'; }
+        info.textContent = `Current size: ${fmtSize(state.bytes.length)} · ${state.pages.length} ${state.pages.length === 1 ? 'page' : 'pages'} · ${imgs} ${imgs === 1 ? 'image' : 'images'}.`;
+        if (!imgs) { info.textContent += ' The document is text only, so it will shrink only a little.'; }
+        else if (state.bytes.length / state.pages.length > 400e3) { level = 'high'; drawLevels(); info.textContent += ' It looks like a scanned document — strong compression was selected.'; }
         info.className = 'note info';
-      }).catch(() => { info.textContent = 'Nu am putut analiza documentul.'; });
-      footButtons(foot, 'Comprimă și salvează', async () => {
+      }).catch(() => { info.textContent = 'Couldn’t analyze the document.'; });
+      footButtons(foot, 'Compress and Save', async () => {
         try {
-          busy('Se pregătește documentul…');
+          busy('Preparing the document…');
           const src = await buildOutput({ protect: false });
-          const r = await PDFOps.compress(src, level, f => busy('Se comprimă imaginile…', f));
+          const r = await PDFOps.compress(src, level, f => busy('Compressing images…', f));
           let out = r.bytes;
           result.hidden = false;
           if (out.length >= src.length * 0.97) {
             idle();
-            result.innerHTML = '<b>Documentul e deja optimizat.</b><div class="note">Nu se poate micșora semnificativ fără să pierzi calitate, așa că nu am creat un fișier nou.</div>';
+            result.innerHTML = '<b>The document is already optimized.</b><div class="note">It can’t get significantly smaller without losing quality, so no new file was created.</div>';
             return;
           }
-          if (state.protect) { busy('Se criptează…'); out = await PDFOps.protect(out, state.protect); }
+          if (state.protect) { busy('Encrypting…'); out = await PDFOps.protect(out, state.protect); }
           idle();
           const pct = Math.round((1 - out.length / src.length) * 100);
-          result.innerHTML = `<div class="big">−${pct}%</div><div class="note">${fmtSize(src.length)} → <b>${fmtSize(out.length)}</b> · ${r.changed} din ${r.images} imagini optimizate</div>`;
-          const saved = await saveBytes(`${baseName()}-comprimat.pdf`, out, 'pdf');
-          if (saved) toast('Salvat: ' + saved.name);
+          result.innerHTML = `<div class="big">−${pct}%</div><div class="note">${fmtSize(src.length)} → <b>${fmtSize(out.length)}</b> · ${r.changed} of ${r.images} images optimized</div>`;
+          const saved = await saveBytes(`${baseName()}-compressed.pdf`, out, 'pdf');
+          if (saved) toast('Saved: ' + saved.name);
         } catch (e) { idle(); toast(e.message || String(e), true); }
       });
     },
@@ -320,16 +320,16 @@ const Tools = (() => {
 
   /* ---------- split ---------- */
   PANELS.split = {
-    title: 'Împarte PDF',
+    title: 'Split PDF',
     open(body, foot) {
       const n = state.pages.length, half = Math.ceil(n / 2);
       const o = { mode: 'ranges', ranges: n > 1 ? `1-${half}, ${half + 1}-${n}` : '1', every: Math.min(5, Math.max(1, half)), extract: '1' };
       let chapters = [];
       const list = h('div', { class: 'filelist' }), err = note('', 'warn'); err.hidden = true;
       const modeBox = h('div');
-      const inRanges = h('input', { class: 'input', value: o.ranges, placeholder: 'ex. 1-3, 4-8, 9-', oninput: e => { o.ranges = e.target.value; update(); } });
+      const inRanges = h('input', { class: 'input', value: o.ranges, placeholder: 'e.g. 1-3, 4-8, 9-', oninput: e => { o.ranges = e.target.value; update(); } });
       const inEvery = h('input', { class: 'input', type: 'number', min: '1', max: String(n), value: String(o.every), oninput: e => { o.every = Math.max(1, parseInt(e.target.value, 10) || 1); update(); } });
-      const inExtract = h('input', { class: 'input', value: o.extract, placeholder: 'ex. 2, 5-7', oninput: e => { o.extract = e.target.value; update(); } });
+      const inExtract = h('input', { class: 'input', value: o.extract, placeholder: 'e.g. 2, 5-7', oninput: e => { o.extract = e.target.value; update(); } });
       const groups = () => {
         const b = baseName();
         if (o.mode === 'ranges') return PDFOps.parseRanges(o.ranges, n).map(([a, z]) => ({ name: `${b}-p${a + 1}${z > a ? '-' + (z + 1) : ''}.pdf`, pages: PDFOps.rangeToList([a, z]) }));
@@ -337,45 +337,45 @@ const Tools = (() => {
         if (o.mode === 'single') return Array.from({ length: n }, (_, i) => ({ name: `${b}-p${i + 1}.pdf`, pages: [i] }));
         if (o.mode === 'chapters') {
           const g = [];
-          if (chapters[0].start > 0) g.push({ name: `${b}-00-inceput.pdf`, pages: PDFOps.rangeToList([0, chapters[0].start - 1]) });
+          if (chapters[0].start > 0) g.push({ name: `${b}-00-start.pdf`, pages: PDFOps.rangeToList([0, chapters[0].start - 1]) });
           chapters.forEach((c, i) => { const z = (chapters[i + 1]?.start ?? n) - 1; if (z >= c.start) g.push({ name: `${b}-${String(i + 1).padStart(2, '0')}-${safeName(c.title)}.pdf`, pages: PDFOps.rangeToList([c.start, z]) }); });
           return g;
         }
         const pages = [...new Set(PDFOps.parseRanges(o.extract, n).flatMap(PDFOps.rangeToList))];
-        return [{ name: `${b}-extras.pdf`, pages }];
+        return [{ name: `${b}-extract.pdf`, pages }];
       };
       let current = [];
       const update = () => {
         modeBox.innerHTML = '';
-        if (o.mode === 'ranges') modeBox.append(ctl('Intervale (fiecare devine un fișier)', inRanges));
-        if (o.mode === 'every') modeBox.append(ctl('Câte pagini în fiecare fișier', inEvery));
-        if (o.mode === 'extract') modeBox.append(ctl('Pagini de extras într-un singur PDF', inExtract));
-        if (o.mode === 'chapters') modeBox.append(note(`Am găsit ${chapters.length} capitole în cuprinsul documentului; fiecare devine un fișier separat.`, 'info'));
+        if (o.mode === 'ranges') modeBox.append(ctl('Ranges (each becomes a file)', inRanges));
+        if (o.mode === 'every') modeBox.append(ctl('Pages per file', inEvery));
+        if (o.mode === 'extract') modeBox.append(ctl('Pages to extract into one PDF', inExtract));
+        if (o.mode === 'chapters') modeBox.append(note(`Found ${chapters.length} chapters in the document’s contents; each becomes a separate file.`, 'info'));
         list.innerHTML = '';
         try {
           current = groups(); err.hidden = true;
-          for (const g of current.slice(0, 200)) list.append(h('div', {}, h('span', {}, g.name), h('span', {}, `${g.pages.length} ${g.pages.length === 1 ? 'pag.' : 'pag.'}`)));
-          btn.textContent = current.length === 1 ? 'Salvează PDF-ul' : `Împarte în ${current.length} fișiere`;
+          for (const g of current.slice(0, 200)) list.append(h('div', {}, h('span', {}, g.name), h('span', {}, `${g.pages.length} ${g.pages.length === 1 ? 'page' : 'pages'}`)));
+          btn.textContent = current.length === 1 ? 'Save PDF' : `Split into ${current.length} files`;
           btn.disabled = false;
         } catch (e) { current = []; err.textContent = e.message; err.hidden = false; btn.disabled = true; }
       };
-      const modes = () => [['ranges', 'Intervale'], ['every', 'La fiecare N'], ['single', 'Fiecare pagină'], ...(chapters.length ? [['chapters', 'Pe capitole']] : []), ['extract', 'Extrage']];
+      const modes = () => [['ranges', 'By ranges'], ['every', 'Every N pages'], ['single', 'Every page'], ...(chapters.length ? [['chapters', 'By chapters']] : []), ['extract', 'Extract pages']];
       const modeSel = h('select', { class: 'select', onchange: e => { o.mode = e.target.value; update(); } });
       const drawModes = () => { modeSel.innerHTML = ''; for (const [v, l] of modes()) modeSel.append(h('option', { value: v, selected: v === o.mode ? true : null }, l)); modeSel.value = o.mode; };
       drawModes();
-      body.append(ctl('Mod', modeSel), modeBox, err, ctl('Rezultat', list));
-      const btn = footButtons(foot, 'Împarte', async () => {
+      body.append(ctl('Mode', modeSel), modeBox, err, ctl('Result', list));
+      const btn = footButtons(foot, 'Split', async () => {
         if (!current.length) return;
         try {
-          busy('Se pregătește documentul…');
+          busy('Preparing the document…');
           const src = await buildOutput({ protect: false });
-          let outs = await PDFOps.split(src, current.map(g => g.pages), f => busy('Se creează fișierele…', f));
-          if (state.protect) { busy('Se criptează…'); outs = await Promise.all(outs.map(b => PDFOps.protect(b, state.protect))); }
+          let outs = await PDFOps.split(src, current.map(g => g.pages), f => busy('Creating files…', f));
+          if (state.protect) { busy('Encrypting…'); outs = await Promise.all(outs.map(b => PDFOps.protect(b, state.protect))); }
           idle();
           const files = outs.map((b, i) => ({ name: current[i].name, bytes: b }));
-          if (files.length === 1) { const r = await saveBytes(files[0].name, files[0].bytes, 'pdf'); if (r) toast('Salvat: ' + r.name); return; }
-          if (desk) { const r = await desk.saveFiles(files); if (r) toast(`${r.count} fișiere salvate.`); }
-          else { const zip = fflate.zipSync(Object.fromEntries(files.map(f => [f.name, f.bytes])), { level: 0 }); await saveBytes(`${baseName()}-impartit.zip`, zip, 'zip'); }
+          if (files.length === 1) { const r = await saveBytes(files[0].name, files[0].bytes, 'pdf'); if (r) toast('Saved: ' + r.name); return; }
+          if (desk) { const r = await desk.saveFiles(files); if (r) toast(`${r.count} files saved.`); }
+          else { const zip = fflate.zipSync(Object.fromEntries(files.map(f => [f.name, f.bytes])), { level: 0 }); await saveBytes(`${baseName()}-split.zip`, zip, 'zip'); }
         } catch (e) { idle(); toast(e.message || String(e), true); }
       });
       update();
@@ -385,29 +385,29 @@ const Tools = (() => {
 
   /* ---------- PDF → Word ---------- */
   PANELS.word = {
-    title: 'Exportă în Word',
+    title: 'Export to Word',
     open(body, foot) {
       let mode = 'text';
       const scanNote = note('', 'warn'); scanNote.hidden = true;
       body.append(
-        ctl('Tip de conversie', seg([['text', 'Text editabil'], ['image', 'Aspect identic']], 'text', v => { mode = v; desc.textContent = DESC[v]; })),
+        ctl('Conversion type', seg([['text', 'Editable text'], ['image', 'Exact look']], 'text', v => { mode = v; desc.textContent = DESC[v]; })),
         scanNote);
       const DESC = {
-        text: 'Reconstruiesc titlurile, paragrafele, textul îngroșat/înclinat, alinierea și fonturile, ca să poți edita ușor documentul în Word.',
-        image: 'Fiecare pagină devine o imagine în Word: arată exact ca PDF-ul, dar textul nu se poate edita.',
+        text: 'Rebuilds headings, paragraphs, bold/italic text, alignment and fonts, so you can easily edit the document in Word.',
+        image: 'Each page becomes an image in Word: it looks exactly like the PDF, but the text can’t be edited.',
       };
       const desc = note(DESC.text); body.append(desc);
       PdfToWord.textStats(state.doc).then(s => {
-        if (s.avgChars < 25) { scanNote.textContent = 'Documentul pare scanat (nu are text). Paginile vor fi puse în Word ca imagini, fără text editabil.'; scanNote.hidden = false; }
+        if (s.avgChars < 25) { scanNote.textContent = 'The document looks scanned (it has no text). Pages will be placed in Word as images, without editable text.'; scanNote.hidden = false; }
       }).catch(() => {});
-      footButtons(foot, 'Convertește și salvează .docx', async () => {
+      footButtons(foot, 'Convert and Save .docx', async () => {
         try {
-          busy('Se pregătește documentul…');
+          busy('Preparing the document…');
           const src = await buildOutput({ protect: false });
-          const r = await PdfToWord.convert(src, { mode, onProgress: f => busy('Se convertește în Word…', f) });
+          const r = await PdfToWord.convert(src, { mode, onProgress: f => busy('Converting to Word…', f) });
           idle();
           const saved = await saveBytes(baseName() + '.docx', r.bytes, 'docx');
-          if (saved) toast('Salvat: ' + saved.name + (r.scanned ? ` (${r.scanned} pagini scanate puse ca imagini)` : ''));
+          if (saved) toast('Saved: ' + saved.name + (r.scanned ? ` (${r.scanned} scanned pages placed as images)` : ''));
         } catch (e) { idle(); toast(e.message || String(e), true); }
       });
     },
@@ -463,15 +463,15 @@ const Tools = (() => {
   async function autoCrop() {
     const cur = currentPage();
     const idx = cropScope === 'all' ? [...new Set(Array.from({ length: Math.min(24, state.pages.length) }, (_, j) => Math.floor(j * state.pages.length / Math.min(24, state.pages.length))))] : [cur];
-    busy('Se caută marginile…', 0);
+    busy('Finding the margins…', 0);
     try {
       let u = null;
       for (let j = 0; j < idx.length; j++) {
-        const b = await contentBox(idx[j]); busy('Se caută marginile…', (j + 1) / idx.length);
+        const b = await contentBox(idx[j]); busy('Finding the margins…', (j + 1) / idx.length);
         if (b) u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) } : b;
       }
       const pg = state.pages[cur], m = 10;
-      if (!u) { toast('Pagina pare goală.', true); return; }
+      if (!u) { toast('The page looks empty.', true); return; }
       state.crop = { page: cur, x: Math.max(0, u.x - m), y: Math.max(0, u.y - m), w: Math.min(pg.w, u.x1 + m) - Math.max(0, u.x - m), h: Math.min(pg.h, u.y1 + m) - Math.max(0, u.y - m) };
       cropChanged();
     } finally { idle(); }
@@ -479,22 +479,22 @@ const Tools = (() => {
   let cropInfo = null;
   function cropChanged() { if (panel?.name !== 'crop') return; renderCropUI(); cropInfo?.(); }
   PANELS.crop = {
-    title: 'Decupează',
+    title: 'Crop',
     open(body, foot) {
       state.mode = 'crop'; state.crop = null; viewer.classList.add('drawmode');
       const sameSize = state.pages.every(p => Math.abs(p.w - state.pages[0].w) < 1 && Math.abs(p.h - state.pages[0].h) < 1);
       cropScope = sameSize ? 'all' : 'page';
-      const dims = h('div', { class: 'note' }, 'Trage un dreptunghi peste zona pe care vrei s-o păstrezi.');
+      const dims = h('div', { class: 'note' }, 'Drag a rectangle over the area you want to keep.');
       cropInfo = () => {
         const c = state.crop; btn.disabled = !c;
-        if (c) dims.innerHTML = `Zona păstrată: <b>${Math.round(c.w * 25.4 / 72)} × ${Math.round(c.h * 25.4 / 72)} mm</b>. O poți muta sau redimensiona din colț.`;
+        if (c) dims.innerHTML = `Area kept: <b>${Math.round(c.w * 25.4 / 72)} × ${Math.round(c.h * 25.4 / 72)} mm</b>. Move it, or resize it from the corner.`;
       };
       body.append(
-        note('Trage pe pagină peste zona de păstrat, sau lasă-mă să găsesc automat marginile albe.', 'info'),
-        ctl('Aplică pe', seg([['page', 'Pagina curentă'], ['all', 'Toate paginile']], cropScope, v => { cropScope = v; if (state.crop && v === 'page') state.crop.page = currentPage(); renderCropUI(); })),
-        h('button', { class: 'btn', onclick: autoCrop }, ico('fit'), 'Detectează automat marginile'),
+        note('Drag over the area to keep, or let the app find the white margins automatically.', 'info'),
+        ctl('Apply to', seg([['page', 'Current page'], ['all', 'All pages']], cropScope, v => { cropScope = v; if (state.crop && v === 'page') state.crop.page = currentPage(); renderCropUI(); })),
+        h('button', { class: 'btn', onclick: autoCrop }, ico('fit'), 'Detect margins automatically'),
         dims);
-      const btn = footButtons(foot, 'Decupează', async () => {
+      const btn = footButtons(foot, 'Crop', async () => {
         const c = state.crop; if (!c) return;
         const boxes = cropTargets().map(i => {
           const pg = state.pages[i];
@@ -502,7 +502,7 @@ const Tools = (() => {
           const [ax, ay] = pg.base.convertToPdfPoint(x0, y1), [bx, by] = pg.base.convertToPdfPoint(x1, y0);
           return { index: i, x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
         });
-        const ok = await applyBytes(b => PDFOps.cropPages(b, boxes), { flatten: true, msg: 'Se decupează…' });
+        const ok = await applyBytes(b => PDFOps.cropPages(b, boxes), { flatten: true, msg: 'Cropping…' });
         if (ok) { state.crop = null; closePanel(); }
       });
       btn.disabled = true;
@@ -522,7 +522,7 @@ const Tools = (() => {
     cnp: { label: 'CNP', find: t => [...t.matchAll(/(?<!\d)\d{13}(?!\d)/g)].filter(m => cnpValid(m[0])) },
     iban: { label: 'IBAN', find: t => [...t.matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g)].filter(m => ibanValid(m[0])) },
     email: { label: 'E-mail', find: t => [...t.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)] },
-    phone: { label: 'Telefon', find: t => [...t.matchAll(/(?<![\d+])(?:\+40|0040|0)\s?(?:7\d{2}|[23]\d{1,2})(?:[ .-]?\d{2,3}){2,3}(?!\d)/g)].filter(m => { const d = m[0].replace(/\D/g, '').replace(/^(0040|40)/, '0'); return d.length === 10; }) },
+    phone: { label: 'Phone', find: t => [...t.matchAll(/(?<![\d+])(?:\+40|0040|0)\s?(?:7\d{2}|[23]\d{1,2})(?:[ .-]?\d{2,3}){2,3}(?!\d)/g)].filter(m => { const d = m[0].replace(/\D/g, '').replace(/^(0040|40)/, '0'); return d.length === 10; }) },
   };
   const fold = s => [...s].map(ch => ch.normalize('NFD')[0].toLowerCase()).join('');
   async function findBoxes(finder) {
@@ -556,40 +556,40 @@ const Tools = (() => {
   let redactInfo = null;
   function redactChanged() { redactInfo?.(); }
   PANELS.redact = {
-    title: 'Redactează',
+    title: 'Redact',
     open(body, foot) {
       state.mode = 'redact'; viewer.classList.add('drawmode');
       const count = h('div', { class: 'note' }), found = h('div', { class: 'note info', hidden: true });
       redactInfo = () => {
         const n = state.items.filter(i => i.type === 'redact').length;
-        count.textContent = n ? `${n} ${n === 1 ? 'zonă marcată' : 'zone marcate'} pentru ștergere definitivă.` : 'Nicio zonă marcată încă.';
+        count.textContent = n ? `${n} ${n === 1 ? 'area' : 'areas'} marked for permanent removal.` : 'No areas marked yet.';
         clearAll.disabled = !n;
       };
       const addBoxes = (boxes, label) => {
         const before = snap(), existing = new Set(state.items.filter(i => i.type === 'redact').map(i => `${i.page}:${Math.round(i.x)}:${Math.round(i.y)}`));
         const fresh = boxes.filter(b => !existing.has(`${b.page}:${Math.round(b.x)}:${Math.round(b.y)}`));
         found.hidden = false;
-        if (!fresh.length) { found.textContent = boxes.length ? `Toate aparițiile de ${label} sunt deja marcate.` : `Nu am găsit ${label} în document.`; return; }
+        if (!fresh.length) { found.textContent = boxes.length ? `All matches for ${label} are already marked.` : `No ${label} found in the document.`; return; }
         for (const b of fresh) state.items.push({ id: ++uid, type: 'redact', ...b });
         renderItems(); commit(before); redactInfo();
-        found.textContent = `Am marcat ${fresh.length} ${fresh.length === 1 ? 'apariție' : 'apariții'} de ${label}.`;
+        found.textContent = `Marked ${fresh.length} ${fresh.length === 1 ? 'match' : 'matches'} for ${label}.`;
         const first = fresh[0]; goToPage(first.page + 1);
       };
-      const run = async (finder, label) => { busy('Se caută în document…'); try { addBoxes(await findBoxes(finder), label); } catch (e) { toast(e.message, true); } finally { idle(); } };
-      const q = h('input', { class: 'input', placeholder: 'Caută un cuvânt sau o expresie', onkeydown: e => { if (e.key === 'Enter') search(); } });
+      const run = async (finder, label) => { busy('Searching the document…'); try { addBoxes(await findBoxes(finder), label); } catch (e) { toast(e.message, true); } finally { idle(); } };
+      const q = h('input', { class: 'input', placeholder: 'Search for a word or phrase', onkeydown: e => { if (e.key === 'Enter') search(); } });
       const search = () => {
         const term = fold(q.value.trim()); if (!term) return;
-        run(t => { const f = fold(t), out = []; let i = f.indexOf(term); while (i >= 0) { out.push([i, i + term.length]); i = f.indexOf(term, i + term.length); } return out; }, `„${q.value.trim()}”`);
+        run(t => { const f = fold(t), out = []; let i = f.indexOf(term); while (i >= 0) { out.push([i, i + term.length]); i = f.indexOf(term, i + term.length); } return out; }, `“${q.value.trim()}”`);
       };
-      const clearAll = h('button', { class: 'btn', onclick: () => { const before = snap(); state.items = state.items.filter(i => i.type !== 'redact'); renderItems(); commit(before); redactInfo(); } }, ico('trash'), 'Șterge toate marcajele');
+      const clearAll = h('button', { class: 'btn', onclick: () => { const before = snap(); state.items = state.items.filter(i => i.type !== 'redact'); renderItems(); commit(before); redactInfo(); } }, ico('trash'), 'Clear all marks');
       body.append(
-        note('Trage peste textul, semnătura sau imaginea pe care vrei s-o ascunzi definitiv.', 'info'),
-        ctl('Caută și ascunde', h('div', { class: 'row2' }, q, h('button', { class: 'btn', onclick: search }, 'Caută'))),
-        ctl('Date personale (găsite și verificate automat)', h('div', { class: 'chips' }, Object.values(PRESETS).map(p => h('button', { class: 'chip', onclick: () => run(t => p.find(t).map(m => [m.index, m.index + m[0].length]), p.label) }, p.label)))),
+        note('Drag over the text, signature or image you want to hide permanently.', 'info'),
+        ctl('Find and hide', h('div', { class: 'row2' }, q, h('button', { class: 'btn', onclick: search }, 'Find'))),
+        ctl('Personal data (found and checked automatically)', h('div', { class: 'chips' }, Object.values(PRESETS).map(p => h('button', { class: 'chip', onclick: () => run(t => p.find(t).map(m => [m.index, m.index + m[0].length]), p.label) }, p.label)))),
         found, count, clearAll,
-        note('La salvare, paginile cu zone redactate sunt refăcute ca imagini, ca informația ascunsă să dispară cu adevărat — nu mai poate fi copiată, căutată sau recuperată de sub dreptunghi.', 'warn'));
+        note('When saving, pages with redactions are rebuilt as images so the hidden information is really gone — it can’t be copied, searched or recovered from under the box.', 'warn'));
       redactInfo();
-      footButtons(foot, 'Gata', closePanel, { cancel: false });
+      footButtons(foot, 'Done', closePanel, { cancel: false });
     },
     close() { redactInfo = null; },
   };
@@ -598,7 +598,7 @@ const Tools = (() => {
   let org = null;
   function openOrganizer() {
     if (!state.doc) return;
-    if (state.encrypted) { toast('Documentul are restricții de securitate de la autor și nu poate fi modificat.', true); return; }
+    if (state.encrypted) { toast('The author restricted this document, so it can’t be modified.', true); return; }
     if (org) return closeOrganizer();
     closePanel(); stopPlacing(); closePop();
     org = { sel: new Set(), last: null, drag: null };
@@ -617,35 +617,35 @@ const Tools = (() => {
     org.sel = new Set([...org.sel].filter(i => i < n));
     const count = h('span', { class: 'count' });
     const sel = () => [...org.sel].sort((a, b) => a - b);
-    const need = fn => () => { if (!org.sel.size) return toast('Selectează mai întâi una sau mai multe pagini (click, ⌘/Ctrl+click, Shift+click).'); fn(); };
-    const bRotL = h('button', { class: 'tbtn', onclick: need(() => applyBytes(b => PDFOps.rotatePages(b, sel(), -90), { flatten: true, msg: 'Se rotesc paginile…' })) }, ico('rot-l'), h('span', {}, 'Stânga'));
-    const bRotR = h('button', { class: 'tbtn', onclick: need(() => applyBytes(b => PDFOps.rotatePages(b, sel(), 90), { flatten: true, msg: 'Se rotesc paginile…' })) }, ico('rot-r'), h('span', {}, 'Dreapta'));
-    const bDel = h('button', { class: 'tbtn', onclick: need(async () => { const s = sel(); if (await applyBytes(b => PDFOps.deletePages(b, s), { flatten: true, msg: 'Se șterg paginile…' })) { org && (org.sel = new Set()); toast(`${s.length} ${s.length === 1 ? 'pagină ștearsă' : 'pagini șterse'}. Poți anula cu ⌘/Ctrl+Z.`); } }) }, ico('trash'), h('span', {}, 'Șterge'));
+    const need = fn => () => { if (!org.sel.size) return toast('First select one or more pages (click, ⌘/Ctrl+click, Shift+click).'); fn(); };
+    const bRotL = h('button', { class: 'tbtn', onclick: need(() => applyBytes(b => PDFOps.rotatePages(b, sel(), -90), { flatten: true, msg: 'Rotating pages…' })) }, ico('rot-l'), h('span', {}, 'Left'));
+    const bRotR = h('button', { class: 'tbtn', onclick: need(() => applyBytes(b => PDFOps.rotatePages(b, sel(), 90), { flatten: true, msg: 'Rotating pages…' })) }, ico('rot-r'), h('span', {}, 'Right'));
+    const bDel = h('button', { class: 'tbtn', onclick: need(async () => { const s = sel(); if (await applyBytes(b => PDFOps.deletePages(b, s), { flatten: true, msg: 'Deleting pages…' })) { org && (org.sel = new Set()); toast(`${s.length} ${s.length === 1 ? 'page' : 'pages'} deleted. You can undo with ⌘/Ctrl+Z.`); } }) }, ico('trash'), h('span', {}, 'Delete'));
     const bExt = h('button', { class: 'tbtn', onclick: need(async () => {
       try {
-        const s = sel(); busy('Se extrag paginile…');
+        const s = sel(); busy('Extracting pages…');
         const src = await buildOutput({ protect: false }); let out = await PDFOps.extractPages(src, s);
         if (state.protect) out = await PDFOps.protect(out, state.protect);
         idle();
-        const label = s.length > 3 ? `${s.length}-pagini` : 'p' + s.map(i => i + 1).join('-');
-        const r = await saveBytes(`${baseName()}-${label}.pdf`, out, 'pdf'); if (r) toast('Salvat: ' + r.name);
+        const label = s.length > 3 ? `${s.length}-pages` : 'p' + s.map(i => i + 1).join('-');
+        const r = await saveBytes(`${baseName()}-${label}.pdf`, out, 'pdf'); if (r) toast('Saved: ' + r.name);
       } catch (e) { idle(); toast(e.message, true); }
-    }) }, ico('extract'), h('span', {}, 'Extrage'));
+    }) }, ico('extract'), h('span', {}, 'Extract'));
     const bIns = h('button', { class: 'tbtn', onclick: () => pickPdfs(false, async files => {
       const f = files[0]; if (!f) return;
       const at = org.sel.size ? Math.max(...org.sel) + 1 : n;
-      if (await applyBytes(b => PDFOps.insertPdf(b, f.bytes, at), { flatten: true, msg: 'Se inserează paginile…' })) toast(`Am inserat „${f.name}” după pagina ${at}.`);
-    }) }, ico('plus'), h('span', {}, 'Inserează PDF'));
-    const bAll = h('button', { class: 'tbtn', onclick: () => { org.sel = org.sel.size === n ? new Set() : new Set(state.pages.map((_, i) => i)); paintSel(); } }, h('span', {}, 'Selectează tot'));
+      if (await applyBytes(b => PDFOps.insertPdf(b, f.bytes, at), { flatten: true, msg: 'Inserting pages…' })) toast(`Inserted “${f.name}” after page ${at}.`);
+    }) }, ico('plus'), h('span', {}, 'Insert PDF'));
+    const bAll = h('button', { class: 'tbtn', onclick: () => { org.sel = org.sel.size === n ? new Set() : new Set(state.pages.map((_, i) => i)); paintSel(); } }, h('span', {}, 'Select all'));
     root.append(h('div', { class: 'orgbar' }, count, bAll, h('span', { class: 'vsep' }), bRotL, bRotR, bDel, bExt, bIns, h('span', { class: 'spacer' }),
-      h('button', { class: 'btn primary', onclick: closeOrganizer }, 'Gata')));
+      h('button', { class: 'btn primary', onclick: closeOrganizer }, 'Done')));
     const grid = h('div', { class: 'orggrid' });
     const cards = state.pages.map((pg, i) => {
       const th = h('div', { class: 'othumb' }, h('div', { class: 'ph', style: `aspect-ratio:${pg.w}/${pg.h};width:${pg.w > pg.h ? 150 : 150 * pg.w / pg.h}px;height:auto` }));
-      const card = h('div', { class: 'ocard', draggable: true, 'data-i': i, title: 'Dublu-click ca s-o deschizi' }, th, h('div', { class: 'num' }, String(i + 1)),
+      const card = h('div', { class: 'ocard', draggable: true, 'data-i': i, title: 'Double-click to open' }, th, h('div', { class: 'num' }, String(i + 1)),
         h('div', { class: 'orot' },
-          h('button', { title: 'Rotește la stânga', onclick: e => { e.stopPropagation(); applyBytes(b => PDFOps.rotatePages(b, [i], -90), { flatten: true }); } }, ico('rot-l')),
-          h('button', { title: 'Rotește la dreapta', onclick: e => { e.stopPropagation(); applyBytes(b => PDFOps.rotatePages(b, [i], 90), { flatten: true }); } }, ico('rot-r'))));
+          h('button', { title: 'Rotate left', onclick: e => { e.stopPropagation(); applyBytes(b => PDFOps.rotatePages(b, [i], -90), { flatten: true }); } }, ico('rot-l')),
+          h('button', { title: 'Rotate right', onclick: e => { e.stopPropagation(); applyBytes(b => PDFOps.rotatePages(b, [i], 90), { flatten: true }); } }, ico('rot-r'))));
       card.addEventListener('click', e => {
         if (e.shiftKey && org.last != null) { const [a, b] = [Math.min(org.last, i), Math.max(org.last, i)]; for (let k = a; k <= b; k++) org.sel.add(k); }
         else if (e.metaKey || e.ctrlKey) { org.sel.has(i) ? org.sel.delete(i) : org.sel.add(i); org.last = i; }
@@ -674,7 +674,7 @@ const Tools = (() => {
         const order = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
         if (order.every((v, k) => v === k)) return;
         const newSel = new Set(moving.map(m => order.indexOf(m)));
-        applyBytes(b => PDFOps.reorderPages(b, order), { flatten: true, msg: 'Se reordonează paginile…' }).then(ok => { if (ok && org) { org.sel = newSel; paintSel(); } });
+        applyBytes(b => PDFOps.reorderPages(b, order), { flatten: true, msg: 'Reordering pages…' }).then(ok => { if (ok && org) { org.sel = newSel; paintSel(); } });
       });
       grid.append(card);
       return card;
@@ -682,8 +682,8 @@ const Tools = (() => {
     root.append(grid);
     const paintSel = () => {
       cards.forEach((c, i) => c.classList.toggle('sel', org.sel.has(i)));
-      count.textContent = `${n} ${n === 1 ? 'pagină' : 'pagini'}${org.sel.size ? ` · ${org.sel.size} selectate` : ''}`;
-      bAll.querySelector('span').textContent = org.sel.size === n ? 'Deselectează' : 'Selectează tot';
+      count.textContent = `${n} ${n === 1 ? 'page' : 'pages'}${org.sel.size ? ` · ${org.sel.size} selected` : ''}`;
+      bAll.querySelector('span').textContent = org.sel.size === n ? 'Deselect all' : 'Select all';
     };
     paintSel();
     org.io = new IntersectionObserver(async entries => {
@@ -725,15 +725,15 @@ const Tools = (() => {
   }
   async function mergeAdd(files) {
     const pdfs = files.filter(f => /\.pdf$/i.test(f.name));
-    if (pdfs.length < files.length) toast('Am ignorat fișierele care nu sunt PDF.', true);
-    busy('Se încarcă fișierele…');
+    if (pdfs.length < files.length) toast('Files that aren’t PDFs were skipped.', true);
+    busy('Loading files…');
     try {
       for (const f of pdfs) {
         const item = { id: ++mergeId, name: f.name, bytes: f.bytes, pages: 0, thumb: null, error: null };
         try {
-          if (await PDFOps.isEncrypted(f.bytes)) item.error = 'Protejat cu parolă';
+          if (await PDFOps.isEncrypted(f.bytes)) item.error = 'Password-protected';
           Object.assign(item, await thumbOf(f.bytes));
-        } catch { item.error = item.error || 'Fișier PDF invalid'; }
+        } catch { item.error = item.error || 'Invalid PDF file'; }
         merge.push(item);
       }
     } finally { idle(); }
@@ -744,26 +744,26 @@ const Tools = (() => {
   }
   function drawMergeView(body, actions) {
     const ok = merge.filter(m => !m.error);
-    if (merge.length > 1) actions.append(h('button', { class: 'btn ghost', onclick: () => { merge.sort((a, b) => a.name.localeCompare(b.name, 'ro', { numeric: true })); refreshHome(); } }, ico('sort'), 'Sortează după nume'));
-    if (merge.length) actions.append(h('button', { class: 'btn', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Adaugă'));
-    if (merge.length) actions.append(h('button', { class: 'btn primary', disabled: ok.length < 2, onclick: doMerge }, ico('merge'), `Îmbină ${ok.length} fișiere`));
+    if (merge.length > 1) actions.append(h('button', { class: 'btn ghost', onclick: () => { merge.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); refreshHome(); } }, ico('sort'), 'Sort by name'));
+    if (merge.length) actions.append(h('button', { class: 'btn', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Add'));
+    if (merge.length) actions.append(h('button', { class: 'btn primary', disabled: ok.length < 2, onclick: doMerge }, ico('merge'), `Merge ${ok.length} files`));
     if (!merge.length) {
-      body.append(h('div', { class: 'dropzone' }, h('h3', {}, 'Alege PDF-urile pe care vrei să le îmbini'),
-        h('p', {}, 'Le poți trage aici, chiar mai multe deodată. Apoi le aranjezi în ordinea dorită prin tragere.'),
-        h('button', { class: 'btn primary', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Alege fișiere PDF')));
+      body.append(h('div', { class: 'dropzone' }, h('h3', {}, 'Choose the PDFs you want to merge'),
+        h('p', {}, 'You can drop them here, several at once. Then drag them into the order you want.'),
+        h('button', { class: 'btn primary', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Choose PDF Files')));
       return;
     }
     const total = ok.reduce((a, m) => a + m.pages, 0);
-    body.append(h('p', { class: 'muted', style: 'margin:0 0 14px' }, `${ok.length} fișiere · ${total} pagini în total. Trage cardurile ca să schimbi ordinea.`));
+    body.append(h('p', { class: 'muted', style: 'margin:0 0 14px' }, `${ok.length} files · ${total} pages in total. Drag the cards to change the order.`));
     const list = h('div', { class: 'mlist' });
     let dragId = null;
     merge.forEach((m, idx) => {
       const card = h('div', { class: 'mcard' + (m.error ? ' err' : ''), draggable: true },
         h('span', { class: 'order' }, String(idx + 1)),
-        h('button', { class: 'iconbtn mx', title: 'Scoate', onclick: () => { merge = merge.filter(x => x !== m); refreshHome(); } }, ico('x')),
+        h('button', { class: 'iconbtn mx', title: 'Remove', onclick: () => { merge = merge.filter(x => x !== m); refreshHome(); } }, ico('x')),
         h('div', { class: 'othumb' }, m.thumb ? h('img', { src: m.thumb, style: 'max-width:100%;max-height:100%;box-shadow:var(--page-shadow)' }) : h('div', { class: 'ph' })),
         h('div', { class: 'mname', title: m.name }, m.name.replace(/\.pdf$/i, '')),
-        h('div', { class: 'msub' }, m.error || `${m.pages} ${m.pages === 1 ? 'pagină' : 'pagini'} · ${fmtSize(m.bytes.length)}`));
+        h('div', { class: 'msub' }, m.error || `${m.pages} ${m.pages === 1 ? 'page' : 'pages'} · ${fmtSize(m.bytes.length)}`));
       card.addEventListener('dragstart', e => { dragId = m.id; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(m.id)); });
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
       card.addEventListener('dragover', e => { if (dragId != null) { e.preventDefault(); e.stopPropagation(); } });
@@ -775,18 +775,18 @@ const Tools = (() => {
       });
       list.append(card);
     });
-    list.append(h('div', { class: 'mcard add', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Adaugă fișiere'));
+    list.append(h('div', { class: 'mcard add', onclick: () => pickPdfs(true, mergeAdd) }, ico('plus'), 'Add files'));
     body.append(list);
   }
   async function doMerge() {
     const ok = merge.filter(m => !m.error); if (ok.length < 2) return;
-    busy('Se îmbină fișierele…', 0);
+    busy('Merging files…', 0);
     try {
-      const bytes = await PDFOps.merge(ok, f => busy('Se îmbină fișierele…', f));
-      const name = ok[0].name.replace(/\.pdf$/i, '') + '-imbinat.pdf';
+      const bytes = await PDFOps.merge(ok, f => busy('Merging files…', f));
+      const name = ok[0].name.replace(/\.pdf$/i, '') + '-merged.pdf';
       idle(); merge = [];
       await openDocument({ name, bytes, isNew: true });
-      toast('Documentul îmbinat e gata. Verifică-l și apasă Salvează.');
+      toast('The merged document is ready. Check it and click Save.');
     } catch (e) { idle(); toast(e.message, true); }
   }
 
@@ -797,15 +797,15 @@ const Tools = (() => {
       else $('#wordIn').click();
     };
     body.append(h('div', { class: 'dropzone' },
-      h('h3', {}, 'Alege documentul Word'),
-      h('p', {}, desk ? 'Fișiere .docx — și .doc, .odt sau .rtf dacă ai Microsoft Word ori LibreOffice instalat. Le poți trage și aici.' : 'Conversia Word → PDF e disponibilă în aplicația desktop.'),
-      h('button', { class: 'btn primary', onclick: pick, disabled: !desk }, ico('word'), 'Alege document')),
-      h('p', { class: 'note', style: 'margin-top:14px' }, 'Pentru un rezultat identic folosesc automat Microsoft Word (pe Windows) sau LibreOffice, dacă sunt instalate. Altfel folosesc convertorul integrat, care păstrează textul, tabelele, imaginile și formatarea de bază.'));
+      h('h3', {}, 'Choose a Word document'),
+      h('p', {}, desk ? '.docx files — and .doc, .odt or .rtf if Microsoft Word or LibreOffice is installed. You can also drop them here.' : 'Word → PDF conversion is available in the desktop app.'),
+      h('button', { class: 'btn primary', onclick: pick, disabled: !desk }, ico('word'), 'Choose Document')),
+      h('p', { class: 'note', style: 'margin-top:14px' }, 'For an identical result, Microsoft Word (on Windows) or LibreOffice is used automatically when installed. Otherwise the built-in converter keeps the text, tables, images and basic formatting.'));
   }
   $('#wordIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) wordFromBrowserFile(f); };
   async function wordFromBrowserFile(f) {
     if (!f) return;
-    if (!/\.(docx|doc|odt|rtf)$/i.test(f.name)) return toast('Alege un document Word (.docx).', true);
+    if (!/\.(docx|doc|odt|rtf)$/i.test(f.name)) return toast('Choose a Word document (.docx).', true);
     convertWord({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
   }
   async function builtinDocxToPdf(bytes) {
@@ -826,40 +826,40 @@ const Tools = (() => {
     } finally { host.remove(); styles.remove(); }
   }
   async function convertWord(f) {
-    if (!desk) return toast('Conversia Word → PDF e disponibilă în aplicația desktop.', true);
-    busy('Se convertește documentul Word…');
+    if (!desk) return toast('Word → PDF conversion is available in the desktop app.', true);
+    busy('Converting the Word document…');
     try {
       const r = await desk.wordToPdf(f.name, f.bytes);
       let pdf = r?.bytes, engine = r?.engine;
       if (!pdf) {
-        if (!/\.docx$/i.test(f.name)) throw new Error('Pentru .doc, .odt sau .rtf e nevoie de Microsoft Word sau LibreOffice. Salvează documentul ca .docx și încearcă din nou.');
-        pdf = await builtinDocxToPdf(f.bytes); engine = 'convertorul integrat';
+        if (!/\.docx$/i.test(f.name)) throw new Error('.doc, .odt and .rtf need Microsoft Word or LibreOffice. Save the document as .docx and try again.');
+        pdf = await builtinDocxToPdf(f.bytes); engine = 'the built-in converter';
       }
       idle();
       await openDocument({ name: f.name.replace(/\.\w+$/, '.pdf'), bytes: pdf, isNew: true });
-      toast(`Convertit cu ${engine}. Verifică documentul și apasă Salvează.`);
-    } catch (e) { idle(); toast(e.message || 'Conversia nu a reușit.', true); }
+      toast(`Converted with ${engine}. Check the document and click Save.`);
+    } catch (e) { idle(); toast(e.message || 'The conversion failed.', true); }
   }
 
   /* ================= TOOL GRID (home) ================= */
   const TOOL_LIST = [
-    { sec: 'Organizează' },
-    { id: 'merge', t: 'Îmbină PDF', d: 'Combină mai multe PDF-uri într-unul, în ordinea dorită.', i: 'merge', c: '#e5533d' },
-    { id: 'split', t: 'Împarte PDF', d: 'Pe intervale, la fiecare N pagini sau automat pe capitole.', i: 'split', c: '#e5533d' },
-    { id: 'organize', t: 'Organizează pagini', d: 'Reordonează, șterge, extrage sau adaugă pagini.', i: 'grid', c: '#e5533d' },
-    { id: 'rotate', t: 'Rotește PDF', d: 'Rotește toate paginile sau doar pe cele alese.', i: 'rot-r', c: '#e5533d' },
-    { sec: 'Optimizează și convertește' },
-    { id: 'compress', t: 'Comprimă PDF', d: 'Fișier mai mic, cu textul la fel de clar.', i: 'compress', c: '#2e9e62' },
-    { id: 'pdf2word', t: 'PDF în Word', d: 'Document .docx editabil, cu titluri și paragrafe.', i: 'word', c: '#2f6bf3' },
-    { id: 'word2pdf', t: 'Word în PDF', d: 'Transformă un document Word în PDF.', i: 'pdf', c: '#2f6bf3' },
-    { id: 'ocr', t: 'Recunoaște text (OCR)', d: 'Scanările devin text pe care îl poți selecta, căuta și exporta.', i: 'text', c: '#2e9e62' },
-    { sec: 'Editează și securizează' },
-    { id: 'sign', t: 'Semnează', d: 'Semnătura ta, un text și data, oriunde pe pagină.', i: 'pen', c: '#7c5ce6' },
-    { id: 'watermark', t: 'Filigran', d: 'Text sau imagine peste pagini, ca „CONFIDENȚIAL”.', i: 'drop', c: '#7c5ce6' },
-    { id: 'numbers', t: 'Numerotare pagini', d: 'Numere de pagină, cu sărirea automată a copertei.', i: 'hash', c: '#7c5ce6' },
-    { id: 'crop', t: 'Decupează PDF', d: 'Taie marginile, manual sau detectate automat.', i: 'crop', c: '#7c5ce6' },
-    { id: 'protect', t: 'Protejează cu parolă', d: 'Criptare AES-256, cu permisiuni de tipărire și copiere.', i: 'lock', c: '#d64545' },
-    { id: 'redact', t: 'Redactează', d: 'Ascunde definitiv CNP, IBAN, e-mail sau orice text.', i: 'redact', c: '#d64545' },
+    { sec: 'Organize' },
+    { id: 'merge', t: 'Merge PDF', d: 'Combine several PDFs into one, in the order you want.', i: 'merge', c: '#e5533d' },
+    { id: 'split', t: 'Split PDF', d: 'By ranges, every N pages, or automatically by chapter.', i: 'split', c: '#e5533d' },
+    { id: 'organize', t: 'Organize pages', d: 'Reorder, delete, extract or add pages.', i: 'grid', c: '#e5533d' },
+    { id: 'rotate', t: 'Rotate PDF', d: 'Rotate all pages or just the ones you choose.', i: 'rot-r', c: '#e5533d' },
+    { sec: 'Optimize and convert' },
+    { id: 'compress', t: 'Compress PDF', d: 'A smaller file, with text just as sharp.', i: 'compress', c: '#2e9e62' },
+    { id: 'pdf2word', t: 'PDF to Word', d: 'An editable .docx with headings and paragraphs.', i: 'word', c: '#2f6bf3' },
+    { id: 'word2pdf', t: 'Word to PDF', d: 'Turn a Word document into a PDF.', i: 'pdf', c: '#2f6bf3' },
+    { id: 'ocr', t: 'Recognize text (OCR)', d: 'Scans become text you can select, search and export.', i: 'text', c: '#2e9e62' },
+    { sec: 'Edit and secure' },
+    { id: 'sign', t: 'Sign', d: 'Your signature, text and the date, anywhere on the page.', i: 'pen', c: '#7c5ce6' },
+    { id: 'watermark', t: 'Watermark', d: 'Text or an image over the pages, like “CONFIDENTIAL”.', i: 'drop', c: '#7c5ce6' },
+    { id: 'numbers', t: 'Page numbers', d: 'Page numbers that skip the cover automatically.', i: 'hash', c: '#7c5ce6' },
+    { id: 'crop', t: 'Crop PDF', d: 'Trim the margins, by hand or detected automatically.', i: 'crop', c: '#7c5ce6' },
+    { id: 'protect', t: 'Protect with password', d: 'AES-256 encryption, with print and copy permissions.', i: 'lock', c: '#d64545' },
+    { id: 'redact', t: 'Redact', d: 'Permanently hide personal IDs, IBANs, emails or any text.', i: 'redact', c: '#d64545' },
   ];
   const startTool = id => id === 'merge' || id === 'word2pdf' ? setView(id) : openWithTool(id);
   // compact tool buttons for the home page
@@ -881,7 +881,7 @@ const Tools = (() => {
   function run(tool) {
     const map = { split: 'split', compress: 'compress', pdf2word: 'word', watermark: 'watermark', numbers: 'numbers', protect: 'protect', crop: 'crop', redact: 'redact' };
     if (map[tool]) return openPanel(map[tool]);
-    if (tool === 'organize' || tool === 'rotate') { openOrganizer(); if (tool === 'rotate' && org) { org.sel = new Set(state.pages.map((_, i) => i)); drawOrganizer(); toast('Toate paginile sunt selectate — alege Stânga sau Dreapta.'); } return; }
+    if (tool === 'organize' || tool === 'rotate') { openOrganizer(); if (tool === 'rotate' && org) { org.sel = new Set(state.pages.map((_, i) => i)); drawOrganizer(); toast('All pages are selected — choose Left or Right.'); } return; }
     if (tool === 'sign') return openPop();
     if (tool === 'ocr') return OCR.start(true);
   }
@@ -892,29 +892,29 @@ const Tools = (() => {
   $('#redactBtn').onclick = () => openPanel('redact');
   $('#rotateBtn').dataset.menu = '1';
   $('#rotateBtn').onclick = e => {
-    const rot = (idx, d) => { closePanel(); applyBytes(b => PDFOps.rotatePages(b, idx, d), { flatten: true, msg: 'Se rotește…' }); };
+    const rot = (idx, d) => { closePanel(); applyBytes(b => PDFOps.rotatePages(b, idx, d), { flatten: true, msg: 'Rotating…' }); };
     const all = () => state.pages.map((_, i) => i);
     showMenu(e.currentTarget, [
-      { head: `Pagina ${currentPage() + 1}` },
-      { label: 'Rotește la dreapta', icon: 'rot-r', action: () => rot([currentPage()], 90) },
-      { label: 'Rotește la stânga', icon: 'rot-l', action: () => rot([currentPage()], -90) },
-      '-', { head: 'Toate paginile' },
-      { label: 'Rotește toate la dreapta', icon: 'rot-r', action: () => rot(all(), 90) },
-      { label: 'Rotește toate la stânga', icon: 'rot-l', action: () => rot(all(), -90) },
-      '-', { label: 'Alege paginile…', icon: 'grid', action: openOrganizer },
+      { head: `Page ${currentPage() + 1}` },
+      { label: 'Rotate right', icon: 'rot-r', action: () => rot([currentPage()], 90) },
+      { label: 'Rotate left', icon: 'rot-l', action: () => rot([currentPage()], -90) },
+      '-', { head: 'All pages' },
+      { label: 'Rotate all right', icon: 'rot-r', action: () => rot(all(), 90) },
+      { label: 'Rotate all left', icon: 'rot-l', action: () => rot(all(), -90) },
+      '-', { label: 'Choose pages…', icon: 'grid', action: openOrganizer },
     ]);
   };
   $('#moreBtn').dataset.menu = '1';
   $('#moreBtn').onclick = e => showMenu(e.currentTarget, [
-    { head: 'Editează' },
-    { label: 'Numerotare pagini', icon: 'hash', action: () => openPanel('numbers') },
-    { label: 'Filigran', icon: 'drop', action: () => openPanel('watermark') },
-    { label: 'Protejează cu parolă', icon: 'lock', action: () => openPanel('protect') },
-    { label: 'Recunoaște text (OCR)', icon: 'text', action: () => OCR.start(true) },
-    '-', { head: 'Exportă' },
-    { label: 'Comprimă PDF', icon: 'compress', action: () => openPanel('compress') },
-    { label: 'Împarte PDF', icon: 'split', action: () => openPanel('split') },
-    { label: 'Exportă în Word (.docx)', icon: 'word', action: () => openPanel('word') },
+    { head: 'Edit' },
+    { label: 'Page numbers', icon: 'hash', action: () => openPanel('numbers') },
+    { label: 'Watermark', icon: 'drop', action: () => openPanel('watermark') },
+    { label: 'Protect with password', icon: 'lock', action: () => openPanel('protect') },
+    { label: 'Recognize text (OCR)', icon: 'text', action: () => OCR.start(true) },
+    '-', { head: 'Export' },
+    { label: 'Compress PDF', icon: 'compress', action: () => openPanel('compress') },
+    { label: 'Split PDF', icon: 'split', action: () => openPanel('split') },
+    { label: 'Export to Word (.docx)', icon: 'word', action: () => openPanel('word') },
   ]);
   $('#tocBtn').onclick = () => openPanel('toc');
   $('#panelClose').onclick = closePanel;

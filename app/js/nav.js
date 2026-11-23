@@ -36,7 +36,7 @@ const Nav = (() => {
     const p = state.pages[idx]; if (!p) return;
     if (remember) {
       back = here();
-      chip.innerHTML = icon('back') + `<span>Înapoi la pagina ${back.page}</span>`;
+      chip.innerHTML = icon('back') + `<span>Back to page ${back.page}</span>`;
       if (!chip.isConnected) $('.work').append(chip);
       chip.hidden = false;
       clearTimeout(backTimer); backTimer = setTimeout(() => { chip.hidden = true; }, 12000);
@@ -78,7 +78,7 @@ const Nav = (() => {
     }
     if (target.page != null) return jump(target.page, target.top);
     const d = await resolveDest(target.dest);
-    if (d) jump(d.idx, d.top); else toast('Legătura duce într-un loc care nu există în document.', true);
+    if (d) jump(d.idx, d.top); else toast('This link points to a place that doesn’t exist in the document.', true);
   }
 
   /* ---------------- clickable boxes over a page ---------------- */
@@ -296,5 +296,5 @@ const Nav = (() => {
     if ((isMac && e.metaKey && e.key === '[') || (e.altKey && e.key === 'ArrowLeft')) { e.preventDefault(); goBack(); }
   });
 
-  return { decorate, start, reset, refresh, resolveDest, outline, scanToc, follow, jump, goBack };
+  return { decorate, start, reset, refresh, resolveDest, outline, scanToc, follow, jump, goBack, pageLines };
 })();

@@ -10,7 +10,7 @@ const PDFOps = (() => {
   const save = (pdf, objectStreams = true) => pdf.save({ useObjectStreams: objectStreams });
   async function loadChecked(bytes, label) {
     const pdf = await load(bytes);
-    if (pdf.isEncrypted) throw new Error(`${label || 'Documentul'} e protejat cu parolă. Deschide-l mai întâi fără parolă.`);
+    if (pdf.isEncrypted) throw new Error(`${label || 'The document'} is password-protected. Open it without a password first.`);
     return pdf;
   }
 
@@ -38,12 +38,12 @@ const PDFOps = (() => {
       let a, b; const m = s.match(/^(\d*)\s*[-–]\s*(\d*)$/);
       if (m) { a = m[1] ? +m[1] : 1; b = m[2] ? +m[2] : n; }
       else if (/^\d+$/.test(s)) a = b = +s;
-      else throw new Error(`„${s}” nu e un interval valid. Exemplu: 1-3, 5, 8-10`);
-      if (a < 1 || b < 1 || a > n || b > n) throw new Error(`Pagina ${Math.max(a, b)} nu există — documentul are ${n} pagini.`);
+      else throw new Error(`“${s}” isn’t a valid range. Example: 1-3, 5, 8-10`);
+      if (a < 1 || b < 1 || a > n || b > n) throw new Error(`Page ${Math.max(a, b)} doesn’t exist — the document has ${n} ${n === 1 ? 'page' : 'pages'}.`);
       if (a > b) [a, b] = [b, a];
       out.push([a - 1, b - 1]);
     }
-    if (!out.length) throw new Error('Scrie cel puțin un interval, de exemplu 1-3, 5');
+    if (!out.length) throw new Error('Enter at least one range, for example 1-3, 5');
     return out;
   }
   const rangeToList = ([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -56,7 +56,7 @@ const PDFOps = (() => {
   }
   async function deletePages(bytes, indices) {
     const pdf = await load(bytes);
-    if (new Set(indices).size >= pdf.getPageCount()) throw new Error('Nu poți șterge toate paginile.');
+    if (new Set(indices).size >= pdf.getPageCount()) throw new Error('You can’t delete all the pages.');
     [...new Set(indices)].sort((a, b) => b - a).forEach(i => pdf.removePage(i));
     return save(pdf);
   }
@@ -72,7 +72,7 @@ const PDFOps = (() => {
     return save(out);
   }
   async function insertPdf(bytes, other, at) {
-    const pdf = await load(bytes), src = await loadChecked(other, 'Fișierul adăugat');
+    const pdf = await load(bytes), src = await loadChecked(other, 'The added file');
     (await pdf.copyPages(src, src.getPageIndices())).forEach((p, i) => pdf.insertPage(at + i, p));
     return save(pdf);
   }
@@ -112,7 +112,7 @@ const PDFOps = (() => {
   const NUMBER_FORMATS = {
     n: (i) => `${i}`,
     nN: (i, t) => `${i} / ${t}`,
-    page: (i, t) => `Pagina ${i} din ${t}`,
+    page: (i, t) => `Page ${i} of ${t}`,
     dash: (i) => `– ${i} –`,
   };
   async function addPageNumbers(bytes, o) {
@@ -151,10 +151,10 @@ const PDFOps = (() => {
     const pdf = await load(bytes), pages = pdf.getPages();
     let img;
     if (o.kind === 'image') {
-      if (!o.image) throw new Error('Alege o imagine pentru filigran.');
+      if (!o.image) throw new Error('Choose an image for the watermark.');
       img = /^data:image\/jpe?g/.test(o.image) ? await pdf.embedJpg(o.image) : await pdf.embedPng(o.image);
     } else {
-      if (!o.text?.trim()) throw new Error('Scrie textul filigranului.');
+      if (!o.text?.trim()) throw new Error('Enter the watermark text.');
       img = await pdf.embedPng(textStamp(o.text.trim(), o.color || '#888888', o.angle ?? 45));
     }
     const ratio = img.width / img.height, targets = o.pages || pages.map((_, i) => i);
@@ -294,7 +294,7 @@ const PDFOps = (() => {
     return K.slice(0, 32);
   }
   async function protect(bytes, { userPassword, ownerPassword, allowPrint = true, allowCopy = false, allowModify = false }) {
-    if (!userPassword) throw new Error('Alege o parolă.');
+    if (!userPassword) throw new Error('Choose a password.');
     const pdf = await loadChecked(bytes), ctx = pdf.context, enc = new TextEncoder();
     const up = enc.encode(userPassword.normalize('NFKC')).slice(0, 127);
     const op = enc.encode((ownerPassword || hex(rand(24))).normalize('NFKC')).slice(0, 127);
@@ -405,11 +405,36 @@ const PDFOps = (() => {
     return save(pdf);
   }
 
+  /* ---------- fillable forms (AcroForm): write the values typed in the app ---------- */
+  // values: Map fieldName → string (text, choice, radio option) or boolean (checkbox).
+  // The fields stay fillable; their look is redrawn with a font that has ă â î ș ț.
+  async function fillForm(bytes, values) {
+    if (!values?.size) return bytes;
+    const pdf = await load(bytes);
+    let form; try { form = pdf.getForm(); } catch { return bytes; }
+    pdf.registerFontkit(fontkit);
+    textFontBytes = textFontBytes || new Uint8Array(await (await fetch('vendor/fonts/text-layer.ttf')).arrayBuffer());
+    const font = await pdf.embedFont(textFontBytes, { subset: false });
+    for (const [name, v] of values) {
+      let f; try { f = form.getField(name); } catch { continue; }
+      try {
+        if (f instanceof L.PDFTextField) {
+          const s = String(v ?? ''), max = f.getMaxLength();
+          f.setText(max ? s.slice(0, max) : s);
+        } else if (f instanceof L.PDFCheckBox) { v ? f.check() : f.uncheck(); }
+        else if (f instanceof L.PDFRadioGroup) { if (v) f.select(String(v)); else f.clear(); }
+        else if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList) { if (v) f.select(String(v)); else f.clear(); }
+      } catch (e) { console.warn('form field', name, e); }
+    }
+    try { form.updateFieldAppearances(font); } catch (e) { console.warn('form appearances', e); }
+    return save(pdf);
+  }
+
   async function isEncrypted(bytes) { try { return (await load(bytes)).isEncrypted; } catch { return false; } }
 
   return {
     parseRanges, rangeToList, pageGeom,
     rotatePages, deletePages, reorderPages, extractPages, insertPdf, merge, split,
-    cropPages, addPageNumbers, addWatermark, compress, protect, redact, isEncrypted, countImages, load, addTextLayer,
+    cropPages, addPageNumbers, addWatermark, compress, protect, redact, isEncrypted, countImages, load, addTextLayer, fillForm,
   };
 })();
