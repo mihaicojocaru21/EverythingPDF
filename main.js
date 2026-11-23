@@ -104,7 +104,7 @@ function createWindow({ hidden = false } = {}) {
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.on('close', e => {

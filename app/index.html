@@ -18,6 +18,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></symbol>
@@ -99,6 +100,7 @@
       <button class="tbtn" id="textBtn" title="Adaugă text"><svg class="i"><use href="#i-text"/></svg><span>Text</span></button>
       <span class="split"><button class="tbtn" id="dateBtn" title="Adaugă data de azi"><svg class="i"><use href="#i-cal"/></svg><span>Dată</span></button><button class="tbtn caretbtn" id="dateFmtBtn" title="Alege formatul datei"><svg class="i caret"><use href="#i-down"/></svg></button></span>
       <span class="vsep"></span>
+      <button class="tbtn" id="tocBtn" title="Cuprins: sari la un capitol sau articol"><svg class="i"><use href="#i-list"/></svg><span>Cuprins</span></button>
       <button class="tbtn" id="pagesBtn" title="Organizează paginile"><svg class="i"><use href="#i-grid"/></svg><span>Pagini</span></button>
       <button class="tbtn" id="rotateBtn" title="Rotește"><svg class="i"><use href="#i-rot-r"/></svg><span>Rotește</span><svg class="i caret"><use href="#i-down"/></svg></button>
       <button class="tbtn" id="cropBtn" title="Decupează"><svg class="i"><use href="#i-crop"/></svg><span>Decupează</span></button>
@@ -175,6 +177,7 @@
 <script src="js/docx.js"></script>
 <script src="js/ocr.js"></script>
 <script src="js/app.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/tools.js"></script>
 </body>
 </html>

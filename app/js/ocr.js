@@ -74,6 +74,7 @@ const OCR = (() => {
       chip(words ? `Text recunoscut · ${indices.length} ${indices.length === 1 ? 'pagină' : 'pagini'}` : 'Nu am găsit text în paginile scanate', { title: 'Poți selecta, copia și căuta textul; se salvează și în PDF.' });
       setTimeout(() => { if (id === runId) chip(null); }, 6000);
       if (typeof Tools !== 'undefined') Tools.afterReload();
+      if (typeof Nav !== 'undefined') Nav.refresh();
     } catch (e) {
       console.error(e);
       if (id === runId) chip('Recunoașterea textului nu a reușit — încearcă din nou', { action: () => start(true) });

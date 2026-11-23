@@ -50,7 +50,7 @@ const Tools = (() => {
 
   /* ---------------- side panel framework ---------------- */
   let panel = null, previewSeq = 0;
-  const TOOL_BUTTON = { crop: 'cropBtn', redact: 'redactBtn', pages: 'pagesBtn', numbers: 'moreBtn', watermark: 'moreBtn', protect: 'moreBtn', compress: 'moreBtn', split: 'moreBtn', word: 'moreBtn' };
+  const TOOL_BUTTON = { toc: 'tocBtn', crop: 'cropBtn', redact: 'redactBtn', pages: 'pagesBtn', numbers: 'moreBtn', watermark: 'moreBtn', protect: 'moreBtn', compress: 'moreBtn', split: 'moreBtn', word: 'moreBtn' };
   function setToolActive(name) {
     $$('#toolbar .tbtn').forEach(b => b.classList.remove('on'));
     if (name && TOOL_BUTTON[name]) $('#' + TOOL_BUTTON[name]).classList.add('on');
@@ -58,7 +58,7 @@ const Tools = (() => {
   function openPanel(name) {
     if (!state.doc) return;
     if (panel?.name === name) return closePanel();
-    if (state.encrypted && !['word'].includes(name)) { toast('Documentul are restricții de securitate de la autor și nu poate fi modificat.', true); return; }
+    if (state.encrypted && !['word', 'toc'].includes(name)) { toast('Documentul are restricții de securitate de la autor și nu poate fi modificat.', true); return; }
     closeOrganizer(); closePanel(); stopPlacing(); closePop();
     const def = PANELS[name];
     panel = { name, def };
@@ -120,6 +120,49 @@ const Tools = (() => {
 
   /* ================= PANELS ================= */
   const PANELS = {};
+
+  /* ---------- table of contents ---------- */
+  PANELS.toc = {
+    title: 'Cuprins',
+    open(body) { this.body = body; this.fill(); },
+    async fill() {
+      const body = this.body, doc = state.doc;
+      body.innerHTML = ''; body.classList.add('tocbody');
+      body.append(h('div', { class: 'note' }, 'Caut cuprinsul…'));
+      const outline = await Nav.outline();
+      const toc = outline ? null : await Nav.scanToc();
+      if (doc !== state.doc || panel?.name !== 'toc') return;
+      body.innerHTML = '';
+      const list = h('div', { class: 'tocl' });
+      const row = (title, depth, target, pageLabel, kids) => {
+        const num = h('span', { class: 'tnum' }, pageLabel ?? '');
+        const tw = kids?.length ? h('button', { class: 'ttw', title: 'Arată / ascunde', onclick: e => { e.stopPropagation(); wrap.classList.toggle('open'); } }, ico('down')) : h('span', { class: 'ttw' });
+        const r = h('div', { class: 'trow', style: `padding-left:${4 + depth * 16}px`, title, onclick: () => Nav.follow(target) }, tw, h('span', { class: 'tt' }, title), num);
+        const wrap = h('div', { class: 'tnode' + (depth === 0 && (kids?.length || 0) && openAll ? ' open' : '') }, r);
+        if (kids?.length) wrap.append(h('div', { class: 'tkids' }, kids));
+        return { wrap, num };
+      };
+      let openAll = false;
+      if (outline) {
+        openAll = outline.length <= 3;
+        const build = (items, depth) => items.map(it => {
+          const target = it.dest ? { dest: it.dest } : it.url ? { url: it.url } : { action: it.action };
+          const kids = it.items?.length ? build(it.items, depth + 1) : null;
+          const { wrap, num } = row(it.title || '(fără titlu)', depth, target, '', kids);
+          if (it.dest) Nav.resolveDest(it.dest).then(d => { if (d) num.textContent = d.idx + 1; });
+          return wrap;
+        });
+        list.append(...build(outline, 0));
+        body.append(h('div', { class: 'note' }, 'Semnele de carte ale documentului. Apasă un titlu ca să sari acolo.'), list);
+      } else if (toc?.entries.length) {
+        for (const e of toc.entries) list.append(row(e.title, /^\s*(\d+\.\d+|[a-z]\)|art\.?\s)/i.test(e.title) ? 1 : 0, { page: e.page, top: e.top }, e.page + 1).wrap);
+        body.append(h('div', { class: 'note' }, 'Am citit cuprinsul tipărit din document. Apasă un titlu (sau direct rândul din pagina de cuprins) ca să sari acolo.'), list);
+      } else {
+        body.append(h('div', { class: 'tocempty' }, ico('list'), h('b', {}, 'Documentul nu are cuprins'), h('span', {}, 'Nu are semne de carte și nu am găsit o pagină de cuprins cu numere de pagină.')));
+      }
+    },
+    close() { this.body?.classList.remove('tocbody'); },
+  };
 
   /* ---------- page numbers ---------- */
   PANELS.numbers = {
@@ -864,6 +907,7 @@ const Tools = (() => {
     { label: 'Împarte PDF', icon: 'split', action: () => openPanel('split') },
     { label: 'Exportă în Word (.docx)', icon: 'word', action: () => openPanel('word') },
   ]);
+  $('#tocBtn').onclick = () => openPanel('toc');
   $('#panelClose').onclick = closePanel;
 
   const api = {
@@ -871,7 +915,7 @@ const Tools = (() => {
     run, openPanel, closePanel, closeMenu, showMenu, applyPending, cropChanged, redactChanged,
     closeAll() { closePanel(); closeOrganizer(); closeMenu(); },
     escape() { if (panel) { closePanel(); return true; } if (org) { closeOrganizer(); return true; } return false; },
-    afterReload() { if (org) drawOrganizer(); if (panel?.name === 'crop') renderCropUI(); if (panel?.name === 'redact') redactInfo?.(); },
+    afterReload() { if (panel?.name === 'toc') PANELS.toc.fill(); if (org) drawOrganizer(); if (panel?.name === 'crop') renderCropUI(); if (panel?.name === 'redact') redactInfo?.(); },
   };
   return api;
 })();

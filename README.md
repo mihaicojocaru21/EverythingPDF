@@ -13,6 +13,7 @@ Aplicație desktop (macOS și Windows) pentru lucrul cu PDF-uri: semnare, unelte
 - **Filigran**, **numerotare pagini** (sare automat coperta), **decupare** (detectează marginile)
 - **Protejare cu parolă** (AES-256) și **redactare** reală (CNP, IBAN, e-mail, telefon detectate automat)
 - **Mai multe documente deschise deodată**, în taburi (⌘W închide, Ctrl+Tab comută)
+- **Cuprins inteligent**: link-urile din PDF sunt clicabile, panoul „Cuprins” arată semnele de carte, iar un cuprins tipărit (fără link-uri) e recunoscut automat: apeși pe un articol și ajungi direct la el (⌘[ te întoarce)
 - Recente, documente cu stea, anulare/refacere pentru toate operațiile
 
 ## Dezvoltare

@@ -358,3 +358,31 @@ body.dragging .dropzone{border-color:var(--accent);background:var(--accent-soft)
 
 /* the interface itself is never selected as text (only page text is) */
 .top,.tools,nav.side,.homehead,.orgbar,.phead,.pfoot,.tbar,.ocrchip,.files th,.tcard,.mcard,.ocard,.navitem{-webkit-user-select:none;user-select:none}
+
+/* links, table of contents, back chip */
+.links{position:absolute;inset:0;z-index:2;pointer-events:none}
+.plink{position:absolute;pointer-events:auto;border-radius:3px;cursor:pointer;transition:background .12s}
+.plink:hover{background:rgba(47,107,243,.14);box-shadow:inset 0 -1.5px 0 rgba(47,107,243,.55)}
+#viewer.placing .links,#viewer.drawmode .links{display:none}
+.jumpmark{position:absolute;left:0;right:0;height:3px;margin-top:-2px;background:var(--accent);opacity:0;pointer-events:none;z-index:3;animation:jumpmark 1.6s ease-out}
+@keyframes jumpmark{0%{opacity:0}15%{opacity:.85}70%{opacity:.85}100%{opacity:0}}
+.backchip{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);z-index:15;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px 0 12px;border-radius:999px;background:var(--ink);color:var(--bg);font:inherit;font-size:13px;font-weight:500;box-shadow:0 6px 22px rgba(0,0,0,.25);cursor:pointer;animation:chipin .18s ease-out}
+.backchip:hover{opacity:.92}
+.backchip .i{width:16px;height:16px}
+@keyframes chipin{from{opacity:0;transform:translate(-50%,8px)}}
+.pbody.tocbody{gap:10px;padding:12px 10px}
+.pbody.tocbody > .note{padding:0 6px}
+.tocl{display:flex;flex-direction:column}
+.trow{display:flex;align-items:center;gap:4px;min-height:32px;padding-right:8px;border-radius:7px;cursor:pointer;font-size:13.5px}
+.trow:hover{background:var(--hover)}
+.trow .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .tnum{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.ttw{flex:none;width:20px;height:20px;display:inline-grid;place-items:center;border-radius:5px;color:var(--muted);padding:0;background:none;border:0}
+button.ttw:hover{background:var(--hover);color:var(--ink)}
+.ttw .i{width:13px;height:13px;transform:rotate(-90deg);transition:transform .15s}
+.tnode.open > .trow .ttw .i{transform:none}
+.tkids{display:none}
+.tnode.open > .tkids{display:block}
+.tocempty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:40px 12px;color:var(--muted);font-size:13px}
+.tocempty .i{width:28px;height:28px;margin-bottom:4px}
+.tocempty b{color:var(--ink);font-size:14px}

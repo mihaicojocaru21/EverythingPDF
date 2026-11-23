@@ -182,7 +182,7 @@ function stashActive() {
 function leaveDocument() {             // hide the current document (it stays open in its tab)
   stopPlacing(); closePop();
   if (typeof Tools !== 'undefined') Tools.closeAll();
-  OCR.reset();
+  OCR.reset(); Nav.reset();
   stashActive();
   teardownPages();
   state.previewBytes = null; state.mode = null; state.crop = null;
@@ -202,6 +202,7 @@ async function activateTab(t, fresh = false) {
   if (!fresh && t.anchor) restoreAnchor(t.anchor);
   renderItems();
   OCR.start();
+  Nav.start();
 }
 function renderTabs() {
   const bar = $('#tabs'); bar.innerHTML = '';
@@ -305,6 +306,7 @@ async function reloadView() {
   renderItems();
   if (typeof Tools !== 'undefined') Tools.afterReload();
   OCR.start();
+  Nav.start();
 }
 function captureAnchor() {
   if (!state.pages.length) return null;
@@ -397,6 +399,7 @@ async function renderPage(p) {
   p.canvas = cv; p.el.prepend(cv); p.renderedScale = scale;
   cacheTextSizes(p);
   renderTextLayer(p);
+  Nav.decorate(p);
 }
 // Selectable text over the page: the PDF's own text, or the OCR result for scanned pages.
 async function renderTextLayer(p) {
