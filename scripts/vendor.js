@@ -10,6 +10,18 @@ fs.copyFileSync(nm('pdf-lib/dist/pdf-lib.min.js'), path.join(out, 'pdf-lib.min.j
 fs.copyFileSync(nm('fflate/umd/index.js'), path.join(out, 'fflate.min.js'));
 fs.copyFileSync(nm('jszip/dist/jszip.min.js'), path.join(out, 'jszip.min.js'));
 fs.copyFileSync(nm('docx-preview/dist/docx-preview.min.js'), path.join(out, 'docx-preview.min.js'));
+fs.copyFileSync(nm('@pdf-lib/fontkit/dist/fontkit.umd.min.js'), path.join(out, 'fontkit.umd.min.js'));
+// text layer styles from pdf.js (selectable text over the rendered page)
+const viewerCss = fs.readFileSync(nm('pdfjs-dist/web/pdf_viewer.css'), 'utf8');
+fs.writeFileSync(path.join(out, 'textlayer.css'), (viewerCss.match(/^\.textLayer[^{]*\{[^}]*\}/gm) || []).join('\n') + '\n');
+// OCR (Tesseract, offline): engine, LSTM cores (with/without SIMD), Romanian model (also reads English)
+for (const d of ['ocr/core', 'ocr/lang']) fs.mkdirSync(path.join(out, d), { recursive: true });
+fs.copyFileSync(nm('tesseract.js/dist/tesseract.min.js'), path.join(out, 'ocr', 'tesseract.min.js'));
+fs.copyFileSync(nm('tesseract.js/dist/worker.min.js'), path.join(out, 'ocr', 'worker.min.js'));
+for (const f of ['tesseract-core-simd-lstm.wasm.js', 'tesseract-core-lstm.wasm.js']) fs.copyFileSync(nm('tesseract.js-core/' + f), path.join(out, 'ocr', 'core', f));
+for (const l of ['ron']) fs.copyFileSync(nm(`@tesseract.js-data/${l}/4.0.0_best_int/${l}.traineddata.gz`), path.join(out, 'ocr', 'lang', `${l}.traineddata.gz`));
+// full-coverage font (with ă â î ș ț) for the invisible OCR text saved into PDFs
+fs.copyFileSync(nm('@expo-google-fonts/roboto/Roboto_400Regular.ttf'), path.join(out, 'fonts', 'text-layer.ttf'));
 const RANGES = {
   latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
   'latin-ext': 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF',

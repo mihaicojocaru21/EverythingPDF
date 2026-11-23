@@ -11,3 +11,6 @@ release/
 # system / editor files
 .DS_Store
 *.log
+
+# local tool settings
+.claude/

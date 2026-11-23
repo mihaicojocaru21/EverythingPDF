@@ -305,3 +305,34 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .dropzone h3{margin:0;font-size:17px}
 .dropzone p{margin:0 0 8px;color:var(--muted);max-width:520px}
 body.dragging .dropzone{border-color:var(--accent);background:var(--accent-soft)}
+
+/* text mini-toolbar + date split button */
+.split{display:inline-flex;align-items:center;flex:none}
+.split .tbtn:first-child{border-top-right-radius:0;border-bottom-right-radius:0;padding-right:6px}
+.split .caretbtn{padding:0 6px;border-top-left-radius:0;border-bottom-left-radius:0}
+.split .caretbtn .caret{margin:0}
+.tbar{position:absolute;left:-2px;bottom:calc(100% + 18px);display:none;align-items:center;gap:2px;padding:4px;border-radius:9px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);white-space:nowrap;z-index:6;cursor:default;font:13px/1 Inter,system-ui,sans-serif}
+.item.sel .tbar{display:flex}
+.item.drag .tbar{display:none}
+.tbar button{height:26px;min-width:26px;padding:0 6px;border-radius:6px;font-weight:600}
+.tbar button:hover{background:var(--hover)}
+.tbar .tsm{font-size:11px}.tbar .tlg{font-size:15px}
+.tbar .tsize{min-width:44px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+.tbar .tsep{width:1px;height:18px;background:var(--line);margin:0 4px}
+.tbar .tcol{min-width:18px;width:18px;height:18px;padding:0;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.tbar .tcol.on{box-shadow:0 0 0 2px var(--accent)}
+.tbar select{height:26px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);color:var(--ink);font:inherit;padding:0 4px;max-width:170px}
+
+/* text layer (selectable text) + OCR */
+.textLayer{opacity:1;z-index:1}
+.textLayer ::selection{background:rgba(47,107,243,.32)}
+.textLayer span::selection{color:transparent}
+.layer{pointer-events:none;z-index:2}
+.layer > *{pointer-events:auto}
+#viewer.placing .layer,#viewer.drawmode .layer{pointer-events:auto}
+#viewer.placing .textLayer,#viewer.drawmode .textLayer{pointer-events:none}
+.ocrchip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:600;white-space:nowrap;margin-left:6px;cursor:default;flex:none}
+.ocrchip i{display:none;width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}
+.ocrchip.busy i{display:inline-block}
+.ocrchip.clickable{cursor:pointer}
+.ocrchip.clickable:hover{background:var(--accent);color:var(--accent-ink)}

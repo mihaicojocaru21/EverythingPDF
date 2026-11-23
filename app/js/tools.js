@@ -485,8 +485,8 @@ const Tools = (() => {
   async function findBoxes(finder) {
     const boxes = [];
     for (let i = 0; i < state.pages.length; i++) {
-      const pg = state.pages[i], tc = await pg.page.getTextContent();
-      const items = tc.items.filter(t => t.str).map(t => { const m = pdfjsLib.Util.transform(pg.base.transform, t.transform); return { str: t.str, x: m[4], y: m[5], w: t.width, size: Math.hypot(m[2], m[3]) }; })
+      const pg = state.pages[i], ocrItems = OCR.searchItems(i), tc = ocrItems ? null : await pg.page.getTextContent();
+      const items = ocrItems ? ocrItems.sort((a, b) => a.y - b.y || a.x - b.x) : tc.items.filter(t => t.str).map(t => { const m = pdfjsLib.Util.transform(pg.base.transform, t.transform); return { str: t.str, x: m[4], y: m[5], w: t.width, size: Math.hypot(m[2], m[3]) }; })
         .filter(t => t.size > 0).sort((a, b) => a.y - b.y || a.x - b.x);
       const lines = [];
       for (const it of items) { const l = lines[lines.length - 1]; if (l && Math.abs(it.y - l.y) < Math.max(2, it.size * 0.5)) l.items.push(it); else lines.push({ y: it.y, items: [it] }); }
@@ -809,6 +809,7 @@ const Tools = (() => {
     { id: 'compress', t: 'Comprimă PDF', d: 'Fișier mai mic, cu textul la fel de clar.', i: 'compress', c: '#2e9e62' },
     { id: 'pdf2word', t: 'PDF în Word', d: 'Document .docx editabil, cu titluri și paragrafe.', i: 'word', c: '#2f6bf3' },
     { id: 'word2pdf', t: 'Word în PDF', d: 'Transformă un document Word în PDF.', i: 'pdf', c: '#2f6bf3' },
+    { id: 'ocr', t: 'Recunoaște text (OCR)', d: 'Scanările devin text pe care îl poți selecta, căuta și exporta.', i: 'text', c: '#2e9e62' },
     { sec: 'Editează și securizează' },
     { id: 'sign', t: 'Semnează', d: 'Semnătura ta, un text și data, oriunde pe pagină.', i: 'pen', c: '#7c5ce6' },
     { id: 'watermark', t: 'Filigran', d: 'Text sau imagine peste pagini, ca „CONFIDENȚIAL”.', i: 'drop', c: '#7c5ce6' },
@@ -830,6 +831,7 @@ const Tools = (() => {
     if (map[tool]) return openPanel(map[tool]);
     if (tool === 'organize' || tool === 'rotate') { openOrganizer(); if (tool === 'rotate' && org) { org.sel = new Set(state.pages.map((_, i) => i)); drawOrganizer(); toast('Toate paginile sunt selectate — alege Stânga sau Dreapta.'); } return; }
     if (tool === 'sign') return openPop();
+    if (tool === 'ocr') return OCR.start(true);
   }
 
   /* ================= toolbar wiring ================= */
@@ -856,6 +858,7 @@ const Tools = (() => {
     { label: 'Numerotare pagini', icon: 'hash', action: () => openPanel('numbers') },
     { label: 'Filigran', icon: 'drop', action: () => openPanel('watermark') },
     { label: 'Protejează cu parolă', icon: 'lock', action: () => openPanel('protect') },
+    { label: 'Recunoaște text (OCR)', icon: 'text', action: () => OCR.start(true) },
     '-', { head: 'Exportă' },
     { label: 'Comprimă PDF', icon: 'compress', action: () => openPanel('compress') },
     { label: 'Împarte PDF', icon: 'split', action: () => openPanel('split') },
@@ -865,7 +868,7 @@ const Tools = (() => {
 
   const api = {
     drawToolsView, drawMergeView, drawWordView, mergeAddBrowserFiles, wordFromBrowserFile,
-    run, openPanel, closePanel, closeMenu, applyPending, cropChanged, redactChanged,
+    run, openPanel, closePanel, closeMenu, showMenu, applyPending, cropChanged, redactChanged,
     closeAll() { closePanel(); closeOrganizer(); closeMenu(); },
     escape() { if (panel) { closePanel(); return true; } if (org) { closeOrganizer(); return true; } return false; },
     afterReload() { if (org) drawOrganizer(); if (panel?.name === 'crop') renderCropUI(); if (panel?.name === 'redact') redactInfo?.(); },

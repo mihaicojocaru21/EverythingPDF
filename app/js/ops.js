@@ -380,11 +380,36 @@ const PDFOps = (() => {
     return save(out);
   }
 
+  /* ---------- invisible text layer (OCR results) so saved PDFs are searchable/selectable ---------- */
+  let textFontBytes = null;
+  async function addTextLayer(bytes, ocr, exclude = new Map()) {
+    const pdf = await load(bytes);
+    pdf.registerFontkit(fontkit);
+    textFontBytes = textFontBytes || new Uint8Array(await (await fetch('vendor/fonts/text-layer.ttf')).arrayBuffer());
+    const font = await pdf.embedFont(textFontBytes, { subset: true }), pages = pdf.getPages();
+    for (const [i, r] of ocr) {
+      const page = pages[i]; if (!page) continue;
+      const g = pageGeom(page), ex = exclude.get(i) || [], key = page.node.newFontDictionary(font.name, font.ref);
+      const ops = [L.pushGraphicsState(), L.beginText(), L.setTextRenderingMode(L.TextRenderingMode.Invisible)];
+      for (const l of r.lines) for (const wd of l.words) {
+        if (ex.some(b => wd.x1 > b.x && wd.x0 < b.x + b.w && wd.y1 > b.y && wd.y0 < b.y + b.h)) continue;   // never re-add redacted text
+        const h = Math.max(2, wd.y1 - wd.y0);
+        let enc, tw; try { enc = font.encodeText(wd.text); tw = font.widthOfTextAtSize(wd.text, 1); } catch { continue; }
+        const size = tw > 0 ? Math.min(h * 1.4, Math.max(h * 0.5, (wd.x1 - wd.x0) / tw)) : h;
+        const [x, y] = g.toPdf(wd.x0, wd.y1 - h * 0.18);
+        ops.push(L.setFontAndSize(key, size), L.rotateAndSkewTextDegreesAndTranslate(g.rot, 0, 0, x, y), L.showText(enc));
+      }
+      ops.push(L.endText(), L.popGraphicsState());
+      page.pushOperators(...ops);
+    }
+    return save(pdf);
+  }
+
   async function isEncrypted(bytes) { try { return (await load(bytes)).isEncrypted; } catch { return false; } }
 
   return {
     parseRanges, rangeToList, pageGeom,
     rotatePages, deletePages, reorderPages, extractPages, insertPdf, merge, split,
-    cropPages, addPageNumbers, addWatermark, compress, protect, redact, isEncrypted, countImages, load,
+    cropPages, addPageNumbers, addWatermark, compress, protect, redact, isEncrypted, countImages, load, addTextLayer,
   };
 })();

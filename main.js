@@ -5,6 +5,8 @@ const path = require('path');
 
 const APP_NAME = 'EverythingPDF';
 const isMac = process.platform === 'darwin';
+// `npm start` uses its own data folder, so it can run next to the installed app without touching its recents/signatures
+if (!app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'EverythingPDF-dev'));
 const MAX_RECENTS = 50;
 let win = null;
 let rendererReady = false;

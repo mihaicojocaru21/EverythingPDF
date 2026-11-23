@@ -4,7 +4,8 @@ Aplicație desktop (macOS și Windows) pentru lucrul cu PDF-uri: semnare, unelte
 
 ## Funcții
 
-- **Semnează**: semnătură scrisă (10 fonturi de mână), desenată sau din poză; text și dată
+- **Semnează**: semnătură scrisă (10 fonturi de mână), desenată sau din poză; text și dată (9 formate, mărime potrivită automat cu textul documentului)
+- **Text selectabil** în orice PDF și **OCR offline** pentru scanări (model românesc, citește și engleză): textul recunoscut poate fi selectat, căutat, redactat și se salvează în PDF
 - **Pagini**: organizare cu miniaturi — reordonare prin tragere, rotire, ștergere, extragere, inserare alt PDF
 - **Îmbină / Împarte** (pe intervale, la fiecare N pagini sau automat pe capitole din cuprins)
 - **Comprimă** (doar imaginile; textul rămâne vectorial)

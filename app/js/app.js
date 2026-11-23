@@ -51,7 +51,7 @@ const state = {
   view: 'recent', doc: null, bytes: null, name: '', path: null, thumb: null,
   scale: 1, pages: [], items: [], sel: null, pending: null,
   undo: [], redo: [], version: 0, savedVersion: 0, saving: false, loadId: 0,
-  mode: null, crop: null, protect: null, previewBytes: null, pendingTool: null, isNew: false, encrypted: false,
+  mode: null, crop: null, protect: null, previewBytes: null, pendingTool: null, isNew: false, encrypted: false, ocr: new Map(),
 };
 let uid = 0;
 const isDirty = () => !!state.doc && state.version !== state.savedVersion;
@@ -198,7 +198,8 @@ async function openDocument(f) {
   const encrypted = await PDFOps.isEncrypted(bytes);
   closeDoc();
   Object.assign(state, { doc, bytes, name: f.name, path: f.path || null, thumb: null, items: [], sel: null, undo: [], redo: [], version: f.isNew ? 1 : 0, savedVersion: 0,
-    mode: null, crop: null, protect: null, previewBytes: null, isNew: !!f.isNew, encrypted });
+    mode: null, crop: null, protect: null, previewBytes: null, isNew: !!f.isNew, encrypted, ocr: new Map() });
+  OCR.reset();
   $('#docName').textContent = f.name; document.title = f.name + ' — EverythingPDF';
   $('#lockBadge').hidden = true;
   showEditor(true); updateDirty(); updateHistoryButtons();
@@ -207,10 +208,12 @@ async function openDocument(f) {
   if (f.path) makeThumb(id);
   if (encrypted) toast('Documentul are restricții de securitate de la autor. Îl poți citi, dar nu și modifica.', true);
   if (state.pendingTool) { const t = state.pendingTool; state.pendingTool = null; Tools.run(t); }
+  OCR.start();
 }
 function closeDoc() {
   stopPlacing(); closePop();
   if (typeof Tools !== 'undefined') Tools.closeAll();
+  OCR.reset(); state.ocr = new Map();
   teardownPages();
   if (state.doc) { state.doc.destroy(); state.doc = null; }
   state.items = []; state.version = state.savedVersion = 0; state.previewBytes = null; state.protect = null; state.mode = null; state.crop = null;
@@ -236,6 +239,7 @@ async function reloadView() {
   restoreAnchor(anchor);
   renderItems();
   if (typeof Tools !== 'undefined') Tools.afterReload();
+  OCR.start();
 }
 function captureAnchor() {
   if (!state.pages.length) return null;
@@ -305,6 +309,7 @@ function fitScale(initial) {
 function layoutPages() {
   const s = state.scale;
   for (const p of state.pages) { p.el.style.width = Math.round(p.w * s) + 'px'; p.el.style.height = Math.round(p.h * s) + 'px'; }
+  $('#pages').style.setProperty('--scale-factor', s);
   $('#zoomVal').textContent = Math.round(s * 100) + '%';
   positionItems();
 }
@@ -325,10 +330,26 @@ async function renderPage(p) {
   p.task = null;
   if (p.canvas) { p.canvas.width = 0; p.canvas.remove(); }
   p.canvas = cv; p.el.prepend(cv); p.renderedScale = scale;
+  cacheTextSizes(p);
+  renderTextLayer(p);
+}
+// Selectable text over the page: the PDF's own text, or the OCR result for scanned pages.
+async function renderTextLayer(p) {
+  if (p.el.querySelector('.textLayer')) return;
+  const i = state.pages.indexOf(p); if (i < 0) return;
+  if (state.ocr.has(i)) return OCR.applyToPage(i);
+  const tl = document.createElement('div'); tl.className = 'textLayer';
+  p.el.insertBefore(tl, p.layer);
+  try {
+    const tc = await p.page.getTextContent();
+    if (!tl.isConnected || !tc.items.length) return;
+    await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: p.page.getViewport({ scale: state.scale }) }).promise;
+  } catch { /* text layer is a convenience; the page still shows */ }
 }
 function freePage(p) {
   p.task?.cancel(); p.task = null;
   if (p.canvas) { p.canvas.width = 0; p.canvas.remove(); p.canvas = null; }
+  p.el.querySelector('.textLayer')?.remove();
   p.renderedScale = 0;
 }
 function pageAtY(clientY) {
@@ -358,10 +379,12 @@ function updatePager() {
   const p = pageAtY(vr.top + viewer.clientHeight * 0.4);
   $('#pageIn').value = state.pages.indexOf(p) + 1;
 }
+const currentPageIndex = () => clamp((parseInt($('#pageIn').value, 10) || 1) - 1, 0, Math.max(0, state.pages.length - 1));
 function goToPage(n) {
   const p = state.pages[clamp(n, 1, state.pages.length) - 1]; if (!p) return;
   viewer.scrollTo({ top: p.el.offsetTop - 16, behavior: 'smooth' });
 }
+viewer.addEventListener('click', e => { if (!state.pending && !e.target.closest('.item')) select(null); });
 let scrollRaf = 0;
 viewer.addEventListener('scroll', () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updatePager(); }); }, { passive: true });
 viewer.addEventListener('wheel', e => {
@@ -396,7 +419,7 @@ async function stepHistory(from, to) {
     const e = from.pop();
     to.push({ items: snap(), bytes: e.bytes ? state.bytes : undefined });
     state.items = e.items; state.sel = null;
-    if (e.bytes) { state.bytes = e.bytes; state.previewBytes = null; await reloadView(); } else renderItems();
+    if (e.bytes) { state.bytes = e.bytes; state.previewBytes = null; OCR.reset(); state.ocr = new Map(); await reloadView(); } else renderItems();
     state.version++; updateDirty(); updateHistoryButtons();
   } finally { historyBusy = false; }
 }
@@ -416,6 +439,7 @@ async function applyBytes(fn, { flatten = false, msg = 'Se aplică modificările
     b = await fn(b);
     if (!b) return false;
     state.bytes = b; state.items = items; state.previewBytes = null; state.sel = null;
+    if (flatten) { OCR.reset(); state.ocr = new Map(); }
     pushUndo(before);
     await reloadView();
     if (flatten && before.items.length) toast('Elementele plasate au fost fixate în document.');
@@ -453,6 +477,73 @@ function onLayerPointerDown(e) {
   layer.addEventListener('pointermove', move); layer.addEventListener('pointerup', up); layer.addEventListener('pointercancel', up);
 }
 
+/* ---------- text & date: formats, remembered style, smart size ---------- */
+const pad2 = n => String(n).padStart(2, '0');
+const DATE_FORMATS = [
+  { id: 'dmy.', f: d => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}` },
+  { id: 'dmy/', f: d => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}` },
+  { id: 'ymd', f: d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` },
+  { id: 'ro-long', f: d => d.toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' }) },
+  { id: 'ro-short', f: d => d.toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', year: 'numeric' }) },
+  { id: 'us', f: d => `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}/${d.getFullYear()}` },
+  { id: 'en-long', f: d => d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' }) },
+  { id: 'en-short', f: d => d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) },
+  { id: 'dmy-short', f: d => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)}` },
+];
+const formatDate = (t, id) => (DATE_FORMATS.find(x => x.id === id) || DATE_FORMATS[0]).f(new Date(t));
+const dateFormat = () => store.get('dateFormat', 'dmy.');
+const TEXT_COLORS = ['#111111', '#1a3a8f', '#c62828'];
+// remembered as a share of the page width, so it looks the same on small and large pages
+function rememberText(it) {
+  const pg = state.pages[it.page]; if (!pg) return;
+  store.set('textStyle', { ratio: it.fontSize / pg.w, color: it.color });
+}
+// Size for new text: match the document's own text around the click; else what you used last; else ~14 pt on A4.
+function suggestFontSize(pageIdx, y) {
+  const pg = state.pages[pageIdx];
+  const near = (pg.textSizes || []).filter(t => Math.abs(t.y - y) < 120).map(t => t.size).sort((a, b) => a - b);
+  if (near.length >= 2) return clamp(Math.round(near[near.length >> 1] * 2) / 2, 7, 40);
+  const ratio = store.get('textStyle', {}).ratio || 0.024;
+  return clamp(Math.round(pg.w * ratio * 2) / 2, 7, 72);
+}
+async function cacheTextSizes(p) {        // positions/sizes of the page's own text, for suggestFontSize
+  if (p.textSizes || p.textLoading) return;
+  p.textLoading = true;
+  try {
+    const tc = await p.page.getTextContent();
+    p.textSizes = tc.items.filter(t => t.str && t.str.trim()).map(t => {
+      const m = pdfjsLib.Util.transform(p.base.transform, t.transform);
+      return { y: m[5], size: Math.hypot(m[2], m[3]) };
+    }).filter(t => t.size > 3);
+  } catch { p.textSizes = []; }
+}
+function textBar(el, it) {
+  const bar = document.createElement('div'); bar.className = 'tbar';
+  bar.addEventListener('pointerdown', e => e.stopPropagation());
+  bar.addEventListener('click', e => e.stopPropagation());
+  const btn = (label, title, fn, cls = '') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.title = title; b.onclick = fn; return b; };
+  const size = document.createElement('span'); size.className = 'tsize';
+  const showSize = () => { size.textContent = Math.round(it.fontSize) + ' pt'; };
+  const setSize = fs => { const before = snap(); it.fontSize = clamp(Math.round(fs * 2) / 2, 5, 96); place(el, it); rememberText(it); showSize(); commit(before); };
+  bar.append(btn('A−', 'Text mai mic', () => setSize(it.fontSize / 1.15), 'tsm'), size, btn('A+', 'Text mai mare', () => setSize(it.fontSize * 1.15), 'tlg'));
+  showSize();
+  const sep = () => { const s = document.createElement('i'); s.className = 'tsep'; return s; };
+  bar.append(sep());
+  for (const c of TEXT_COLORS) {
+    const b = btn('', 'Culoare', () => { const before = snap(); it.color = c; place(el, it); rememberText(it); bar.querySelectorAll('.tcol').forEach(x => x.classList.toggle('on', x === b)); commit(before); }, 'tcol' + (it.color === c ? ' on' : ''));
+    b.style.background = c; bar.append(b);
+  }
+  if (it.date) {
+    bar.append(sep());
+    const sel = document.createElement('select'); sel.title = 'Formatul datei';
+    for (const f of DATE_FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.f(new Date(it.date)); sel.append(o); }
+    sel.value = it.fmt;
+    sel.onchange = () => { const before = snap(); it.fmt = sel.value; it.text = formatDate(it.date, it.fmt); el.firstChild.textContent = it.text; place(el, it); store.set('dateFormat', it.fmt); commit(before); };
+    bar.append(sel);
+  }
+  return bar;
+}
+
 function renderItems() {
   $$('.item').forEach(n => n.remove());
   for (const it of state.items) {
@@ -469,6 +560,7 @@ function renderItems() {
     const del = document.createElement('button'); del.className = 'del'; del.title = 'Șterge'; del.innerHTML = icon('x');
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
+    if (it.type === 'text') el.append(textBar(el, it));
     pg.layer.append(el);
     place(el, it);
     interact(el, it);
@@ -489,7 +581,7 @@ function place(el, it) {
 }
 function interact(el, it) {
   el.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('.del') || el.querySelector('[contenteditable="true"]')) return;
+    if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.tbar') || el.querySelector('[contenteditable="true"]')) return;
     e.preventDefault(); e.stopPropagation();
     select(it.id); viewer.focus({ preventScroll: true });
     const resize = e.target.classList.contains('rs');
@@ -516,6 +608,7 @@ function interact(el, it) {
       el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
       el.classList.remove('drag');
       if (raf) { cancelAnimationFrame(raf); apply(); }
+      if (moved && resize && it.type === 'text') { rememberText(it); const l = el.querySelector('.tsize'); if (l) l.textContent = Math.round(it.fontSize) + ' pt'; }
       if (moved) commit(before);
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -531,7 +624,11 @@ function editText(el, it) {
     t.contentEditable = 'false';
     it.text = t.innerText.replace(/\n+$/, '');
     if (!it.text.trim()) { state.items = state.items.filter(i => i.id !== it.id); state.sel = null; renderItems(); commit(before); }
-    else { place(el, it); if (it.text !== old) commit(before); }
+    else {
+      if (it.text !== old && it.date) { delete it.date; delete it.fmt; renderItems(); }   // edited by hand → plain text
+      else place(el, it);
+      if (it.text !== old) commit(before);
+    }
   };
   t.addEventListener('blur', done, { once: true });
   t.addEventListener('keydown', e => {
@@ -565,7 +662,7 @@ function startPlacing(p) {
     const img = new Image(); img.src = p.src; ghost.append(img);
   } else {
     ghost.style.width = ghost.style.height = 'auto';
-    const t = document.createElement('span'); t.className = 'txt'; t.textContent = p.text; t.style.fontSize = 12 * state.scale + 'px'; ghost.append(t);
+    const t = document.createElement('span'); t.className = 'txt'; t.textContent = p.text; t.style.fontSize = suggestFontSize(currentPageIndex(), 0) * state.scale + 'px'; ghost.append(t);
   }
   viewer.classList.add('placing'); $('#hint').classList.add('show');
 }
@@ -585,6 +682,7 @@ document.addEventListener('pointermove', e => {
 function onLayerClick(e) {
   const pageIdx = +e.currentTarget.dataset.page;
   if (!state.pending) { select(null); return; }
+  e.stopPropagation();          // keep the new item selected (the viewer deselects on plain clicks)
   const r = e.currentTarget.getBoundingClientRect();
   const px = (e.clientX - r.left) / state.scale, py = (e.clientY - r.top) / state.scale;
   const pg = state.pages[pageIdx], p = state.pending, before = snap();
@@ -593,7 +691,9 @@ function onLayerClick(e) {
     const w = Math.min(150, pg.w * 0.45), h = w / p.ratio;
     it = { id: ++uid, page: pageIdx, type: 'image', src: p.src, w, h, x: px - w / 2, y: py - h / 2 };
   } else {
-    it = { id: ++uid, page: pageIdx, type: 'text', text: p.text, fontSize: 12, color: '#111111', w: 0, h: 0, x: px, y: py - 8 };
+    const fs = suggestFontSize(pageIdx, py), style = store.get('textStyle', {});
+    it = { id: ++uid, page: pageIdx, type: 'text', text: p.text, fontSize: fs, color: style.color || '#111111', w: 0, h: 0, x: px, y: py - fs * 0.62 };
+    if (p.date) { it.date = p.date; it.fmt = p.fmt; }
   }
   state.items.push(it); state.sel = it.id;
   stopPlacing(); renderItems();
@@ -807,6 +907,11 @@ async function renderItemsInto(bytes, items) {
 async function buildOutput({ protect = true } = {}) {
   let b = state.bytes;
   if (state.items.length) b = await renderItemsInto(b, state.items);
+  if (state.ocr.size) {
+    const exclude = new Map();
+    for (const r of state.items.filter(i => i.type === 'redact')) { if (!exclude.has(r.page)) exclude.set(r.page, []); exclude.get(r.page).push(r); }
+    b = await PDFOps.addTextLayer(b, state.ocr, exclude);
+  }
   if (protect && state.protect) { busy('Se criptează documentul…'); b = await PDFOps.protect(b, state.protect); }
   return b;
 }
@@ -859,7 +964,15 @@ $('#backBtn').onclick = goHome;
 $('#saveBtn').onclick = savePdf;
 $('#signBtn').onclick = () => $('#sigPop').classList.contains('show') ? closePop() : openPop();
 $('#textBtn').onclick = () => startPlacing({ type: 'text', text: 'Text', edit: true });
-$('#dateBtn').onclick = () => startPlacing({ type: 'text', text: new Date().toLocaleDateString('ro-RO') });
+const placeDate = fmt => { const now = Date.now(); startPlacing({ type: 'text', text: formatDate(now, fmt), date: now, fmt }); };
+$('#dateBtn').onclick = () => placeDate(dateFormat());
+$('#dateFmtBtn').dataset.menu = '1';
+$('#dateFmtBtn').onclick = e => {
+  const cur = dateFormat(), now = Date.now();
+  Tools.showMenu(e.currentTarget, [{ head: 'Formatul datei (îl țin minte)' }, ...DATE_FORMATS.map(f => ({
+    label: f.f(new Date(now)), icon: f.id === cur ? 'check' : null, action: () => { store.set('dateFormat', f.id); placeDate(f.id); },
+  }))]);
+};
 $('#undoBtn').onclick = undo; $('#redoBtn').onclick = redo;
 $('#zoomIn').onclick = () => setScale(state.scale * 1.2);
 $('#zoomOut').onclick = () => setScale(state.scale / 1.2);
@@ -881,7 +994,7 @@ $('#imgIn').onchange = e => {
 };
 
 function runCommand(cmd) {
-  const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   const inEditor = !!state.doc;
   switch (cmd) {
     case 'open': return openDialog();
@@ -897,7 +1010,7 @@ function runCommand(cmd) {
 }
 document.addEventListener('keydown', e => {
   const mod = isMac ? e.metaKey : e.ctrlKey;
-  const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if (e.key === 'Escape') {
     if ($('#modal').classList.contains('show')) return closeModal();
     if ($('#menu').classList.contains('show')) return Tools.closeMenu();
