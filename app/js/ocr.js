@@ -26,6 +26,11 @@ const OCR = (() => {
     const tc = await p.page.getTextContent();
     return tc.items.reduce((a, t) => a + (t.str || '').trim().length, 0) >= 12;
   }
+  // a scan is an image: a page without text and without images is simply blank, nothing to recognize
+  async function pageHasImage(p) {
+    const O = pdfjsLib.OPS, img = new Set([O.paintImageXObject, O.paintInlineImageXObject, O.paintImageXObjectRepeat, O.paintJpegXObject, O.paintImageMaskXObject].filter(x => x != null));
+    try { return (await p.page.getOperatorList()).fnArray.some(f => img.has(f)); } catch { return true; }
+  }
 
   async function recognize(p) {
     const k = Math.min(4, 2800 / Math.max(p.w, p.h)), vp = p.page.getViewport({ scale: k });
@@ -88,7 +93,7 @@ const OCR = (() => {
     const todo = [];
     for (let i = 0; i < state.pages.length; i++) {
       if (state.ocr.has(i)) { applyToPage(i); continue; }
-      try { if (!(await pageHasText(state.pages[i]))) todo.push(i); } catch {}
+      try { if (!(await pageHasText(state.pages[i])) && (force || await pageHasImage(state.pages[i]))) todo.push(i); } catch {}
       if (state.doc !== doc || id !== runId) return;
     }
     if (!todo.length) { if (force) toast('Documentul are deja text, nu e nevoie de recunoaștere.'); return; }

@@ -861,6 +861,15 @@ const Tools = (() => {
     { id: 'protect', t: 'Protejează cu parolă', d: 'Criptare AES-256, cu permisiuni de tipărire și copiere.', i: 'lock', c: '#d64545' },
     { id: 'redact', t: 'Redactează', d: 'Ascunde definitiv CNP, IBAN, e-mail sau orice text.', i: 'redact', c: '#d64545' },
   ];
+  const startTool = id => id === 'merge' || id === 'word2pdf' ? setView(id) : openWithTool(id);
+  // compact tool buttons for the home page
+  function drawQuickTools(el, ids) {
+    for (const id of ids) {
+      const t = TOOL_LIST.find(x => x.id === id); if (!t) continue;
+      el.append(h('button', { class: 'qtool', title: t.d, onclick: () => startTool(t.id) },
+        h('span', { class: 'qicon', style: `--c:${t.c}` }, ico(t.i)), h('span', { class: 'qlabel' }, t.t)));
+    }
+  }
   function drawToolsView(body) {
     let grid = null;
     for (const t of TOOL_LIST) {
@@ -911,7 +920,7 @@ const Tools = (() => {
   $('#panelClose').onclick = closePanel;
 
   const api = {
-    drawToolsView, drawMergeView, drawWordView, mergeAddBrowserFiles, wordFromBrowserFile,
+    drawToolsView, drawQuickTools, drawMergeView, drawWordView, mergeAddBrowserFiles, wordFromBrowserFile,
     run, openPanel, closePanel, closeMenu, showMenu, applyPending, cropChanged, redactChanged,
     closeAll() { closePanel(); closeOrganizer(); closeMenu(); },
     escape() { if (panel) { closePanel(); return true; } if (org) { closeOrganizer(); return true; } return false; },

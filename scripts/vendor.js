@@ -42,6 +42,7 @@ const FONTS = [
   ['Great Vibes', 'great-vibes', [400]], ['Allura', 'allura', [400]], ['Alex Brush', 'alex-brush', [400]],
   ['Pinyon Script', 'pinyon-script', [400]], ['Dancing Script', 'dancing-script', [500]], ['Ms Madi', 'ms-madi', [400]],
   ['Whisper', 'whisper', [400]], ['Sacramento', 'sacramento', [400]], ['Parisienne', 'parisienne', [400]], ['Yellowtail', 'yellowtail', [400]],
+  ['Arizonia', 'arizonia', [400]], ['Birthstone', 'birthstone', [400]], ['Corinthia', 'corinthia', [400]], ['Ephesis', 'ephesis', [400]], ['Italianno', 'italianno', [400]], ['Mea Culpa', 'mea-culpa', [400]], ['Petit Formal Script', 'petit-formal-script', [400]], ['The Nautigal', 'the-nautigal', [400]], ['Qwigley', 'qwigley', [400]], ['Caveat', 'caveat', [400]], ['Comforter', 'comforter', [400]], ['La Belle Aurore', 'la-belle-aurore', [400]], ['Zeyada', 'zeyada', [400]], ['Marck Script', 'marck-script', [400]], ['Kaushan Script', 'kaushan-script', [400]],
 ];
 let css = '';
 for (const [family, pkg, weights] of FONTS) for (const w of weights) for (const sub of Object.keys(RANGES)) {

@@ -23,5 +23,6 @@ contextBridge.exposeInMainWorld('desktop', {
   setDirty: v => ipcRenderer.send('set-dirty', v),
   onOpenFile: cb => ipcRenderer.on('open-file', (_e, f) => cb(f)),
   onMenu: cb => ipcRenderer.on('menu', (_e, cmd) => cb(cmd)),
+  onFullscreen: cb => ipcRenderer.on('fullscreen', (_e, v) => cb(v)),
   ready: () => ipcRenderer.send('renderer-ready'),
 });

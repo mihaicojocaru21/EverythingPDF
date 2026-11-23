@@ -6,11 +6,18 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const desk = window.desktop || null;            // set by preload.js in the desktop app
 const isMac = desk ? desk.platform === 'darwin' : /Mac/.test(navigator.platform);
+// platform class: the window chrome differs (traffic lights on the left on macOS, caption buttons on the right on Windows)
+document.documentElement.classList.add(desk ? (isMac ? 'mac' : 'win') : 'web');
+desk?.onFullscreen?.(v => document.documentElement.classList.toggle('fullscreen', v));
 const KEY = 'everythingpdf:';
 const COLORS = ['#111111', '#1a3a8f', '#0b6b3a'];
 const FONTS = [
   { f: 'Great Vibes' }, { f: 'Allura' }, { f: 'Alex Brush' }, { f: 'Pinyon Script' }, { f: 'Dancing Script' },
   { f: 'Ms Madi' }, { f: 'Whisper' }, { f: 'Sacramento', cedilla: true }, { f: 'Parisienne', cedilla: true }, { f: 'Yellowtail', cedilla: true },
+  // added in 1.5.0
+  { f: 'Arizonia' }, { f: 'Birthstone' }, { f: 'Corinthia' }, { f: 'Ephesis' }, { f: 'Italianno' }, { f: 'Mea Culpa' },
+  { f: 'Petit Formal Script' }, { f: 'The Nautigal' }, { f: 'Qwigley', cedilla: true }, { f: 'Caveat' }, { f: 'Comforter' },
+  { f: 'La Belle Aurore', cedilla: true }, { f: 'Zeyada', cedilla: true }, { f: 'Marck Script', cedilla: true }, { f: 'Kaushan Script' },
 ];
 // a few fonts only have ş/ţ (cedilla), which look the same as ș/ț at signature size
 const fixText = (t, font) => FONTS.find(x => x.f === font)?.cedilla ? t.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ') : t;
@@ -91,62 +98,142 @@ function fmtDate(t) {
 const folderOf = p => (p && !p.startsWith('mem:')) ? p.replace(/[\\/][^\\/]*$/, '') : '';
 
 let homeReq = 0;
+const QUICK_TOOLS = ['sign', 'merge', 'split', 'compress', 'pdf2word', 'word2pdf', 'protect', 'ocr'];
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Bună dimineața' : h >= 12 && h < 18 ? 'Bună ziua' : 'Bună seara'; };
+const esc = s => String(s).replace(/[<&>"]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Home (recent) and starred share one layout; the static part is built once per view so the
+// search field keeps focus while only the document list is redrawn.
+function buildLibrary(body, v) {
+  body.innerHTML = ''; body.dataset.view = v;
+  if (v === 'recent') {
+    body.insertAdjacentHTML('beforeend', `
+      <section class="hero">
+        <div class="herotext"><h1></h1><p>Semnează, editează și convertește PDF-uri. Totul rămâne pe calculatorul tău.</p></div>
+        <div class="drop" role="button" tabindex="0">
+          <div class="dropicon">${icon('upload')}</div>
+          <div class="droptext"><b>Trage un PDF aici</b><span>sau alege unul de pe calculator</span></div>
+          <div class="dropcta"><span class="btn primary">${icon('open')}<span>Deschide fișier</span></span><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
+        </div>
+      </section>
+      <section class="quick">
+        <div class="sechead"><h2>Unelte rapide</h2><button class="link" data-act="tools">Toate uneltele${icon('arrow')}</button></div>
+        <div class="qgrid"></div>
+      </section>`);
+    $('.herotext h1', body).textContent = greeting();
+    Tools.drawQuickTools($('.qgrid', body), QUICK_TOOLS);
+    const drop = $('.drop', body);
+    drop.onclick = openDialog;
+    drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog(); } };
+    $('[data-act="tools"]', body).onclick = () => setView('tools');
+  }
+  body.insertAdjacentHTML('beforeend', `
+    <section class="library">
+      <div class="sechead">
+        <h2>${v === 'recent' ? 'Recente' : 'Documente cu stea'}</h2>
+        <label class="search">${icon('search')}<input id="search" type="search" placeholder="Caută după nume" autocomplete="off" spellcheck="false"></label>
+        <div class="layoutseg" role="group" aria-label="Afișare">
+          <button data-l="grid" title="Carduri">${icon('cards')}</button><button data-l="list" title="Listă">${icon('rows')}</button>
+        </div>
+        <button class="btn ghost small" data-act="clear" hidden>Golește lista</button>
+      </div>
+      <div id="libList"></div>
+    </section>`);
+  $('#search').oninput = () => fillLibrary();
+  $('#search').onkeydown = e => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; fillLibrary(); } };
+  $$('.layoutseg button', body).forEach(b => b.onclick = () => { store.set('homeLayout', b.dataset.l); fillLibrary(); });
+  $('[data-act="clear"]', body).onclick = async () => { await api.clear(); fillLibrary(); };
+}
+
 async function refreshHome() {
+  const v = state.view;
+  const body = $('#homeBody');
+  $('#home').dataset.view = v;
+  $('#homeTitle').textContent = { recent: 'Acasă', starred: 'Cu stea', signatures: 'Semnăturile mele', tools: 'Unelte PDF', merge: 'Îmbină PDF', word2pdf: 'Word în PDF' }[v];
+  $('#homeBack').hidden = !['merge', 'word2pdf'].includes(v);
+  if (['recent', 'starred'].includes(v)) {
+    $('#homeActions').innerHTML = '';
+    if (body.dataset.view !== v) buildLibrary(body, v);
+    else if (v === 'recent') $('.herotext h1', body).textContent = greeting();
+    return fillLibrary();
+  }
   const req = ++homeReq;
   const list = await api.list();
   if (req !== homeReq) return;
-  const lib = loadLib();
-  $('#starCount').textContent = list.filter(r => r.starred).length || '';
-  $('#sigCount').textContent = lib.length || '';
-  const body = $('#homeBody'); body.innerHTML = '';
-  const q = $('#search').value.trim().toLowerCase();
-  const v = state.view;
-  $('#homeTitle').textContent = { recent: 'Recente', starred: 'Cu stea', signatures: 'Semnăturile mele', tools: 'Unelte PDF', merge: 'Îmbină PDF', word2pdf: 'Word în PDF' }[v];
-  $('#homeBack').hidden = !['merge', 'word2pdf'].includes(v);
+  updateCounts(list);
+  body.innerHTML = ''; body.dataset.view = v;
   const actions = $('#homeActions'); actions.innerHTML = '';
-  if (v === 'recent' && list.some(r => !r.starred)) {
-    const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = 'Golește lista';
-    b.onclick = async () => { await api.clear(); refreshHome(); }; actions.append(b);
-  }
-  $('#search').parentElement.style.visibility = ['recent', 'starred'].includes(v) ? 'visible' : 'hidden';
-
-  if (v === 'signatures') return drawSignaturesView(body, lib);
+  if (v === 'signatures') return drawSignaturesView(body, loadLib());
   if (v === 'tools') return Tools.drawToolsView(body);
   if (v === 'merge') return Tools.drawMergeView(body, actions);
   if (v === 'word2pdf') return Tools.drawWordView(body);
+}
+function updateCounts(list) {
+  $('#starCount').textContent = list.filter(r => r.starred).length || '';
+  $('#sigCount').textContent = loadLib().length || '';
+}
 
+async function fillLibrary() {
+  const req = ++homeReq;
+  const list = await api.list();
+  if (req !== homeReq) return;
+  updateCounts(list);
+  const v = state.view, box = $('#libList'); if (!box) return;
+  const layout = store.get('homeLayout', 'grid');
+  $$('#homeBody .layoutseg button').forEach(b => b.classList.toggle('on', b.dataset.l === layout));
+  const clear = $('#homeBody [data-act="clear"]'); if (clear) clear.hidden = !(v === 'recent' && list.some(r => !r.starred));
+  const q = ($('#search')?.value || '').trim().toLowerCase();
   let rows = v === 'starred' ? list.filter(r => r.starred) : list;
+  const total = rows.length;
   if (q) rows = rows.filter(r => r.name.toLowerCase().includes(q));
+  $('#homeBody .library .sechead').classList.toggle('bare', !total);
+  box.innerHTML = '';
   if (!rows.length) {
-    body.innerHTML = q ? `<div class="empty"><h3>Niciun rezultat</h3><p>Niciun document nu conține „${q.replace(/[<&>"]/g, '')}”.</p></div>`
-      : v === 'starred' ? `<div class="empty"><h3>Niciun document cu stea</h3><p>Apasă pe ☆ lângă un document din Recente ca să-l găsești rapid aici.</p></div>`
-      : `<div class="empty"><h3>Deschide un PDF ca să începi</h3><p>Trage un fișier aici sau alege-l de pe calculator. Totul rămâne pe calculatorul tău.</p><button class="btn primary" data-act="open">${icon('open')}Deschide fișier</button></div>`;
-    $('[data-act="open"]', body)?.addEventListener('click', openDialog);
+    box.innerHTML = q ? `<div class="libempty"><b>Niciun rezultat</b><span>Niciun document nu are „${esc(q)}” în nume.</span></div>`
+      : v === 'starred' ? `<div class="libempty">${icon('star')}<b>Niciun document cu stea</b><span>Apasă pe steaua unui document din Acasă ca să-l găsești rapid aici.</span></div>`
+      : `<div class="libempty">${icon('clock')}<b>Încă nu ai deschis niciun document</b><span>PDF-urile deschise apar aici, ca să revii la ele dintr-un click.</span></div>`;
     return;
   }
-  const table = document.createElement('table'); table.className = 'files';
-  table.innerHTML = `<colgroup><col style="width:76px"><col><col style="width:150px"><col class="col-size" style="width:96px"><col style="width:${api.reveal ? 84 : 48}px"></colgroup>
-    <thead><tr><th></th><th>Nume</th><th>Deschis</th><th class="col-size">Mărime</th><th></th></tr></thead><tbody></tbody>`;
-  const tb = $('tbody', table);
-  for (const r of rows) {
-    const tr = document.createElement('tr'); tr.className = 'row' + (r.exists ? '' : ' missing'); tr.tabIndex = 0;
-    tr.innerHTML = `<td><div class="thumb">${r.thumb ? `<img alt="">` : icon('doc')}</div></td>
-      <td><div class="namewrap"><div style="min-width:0"><div class="fname"></div><div class="fsub"></div></div>
-        <button class="iconbtn star${r.starred ? ' on' : ''}" title="${r.starred ? 'Scoate steaua' : 'Marchează cu stea'}">${icon('star')}</button></div></td>
-      <td class="cell-muted">${fmtDate(r.openedAt)}</td><td class="cell-muted col-size">${fmtSize(r.size || 0)}</td>
-      <td><div class="acts">${api.reveal && r.exists ? `<button class="iconbtn" data-a="reveal" title="Arată în folder">${icon('folder')}</button>` : ''}<button class="iconbtn" data-a="remove" title="Scoate din listă">${icon('x')}</button></div></td>`;
-    if (r.thumb) $('img', tr).src = r.thumb;
-    $('.fname', tr).textContent = r.name.replace(/\.pdf$/i, '');
-    $('.fsub', tr).textContent = r.exists ? ('PDF' + (folderOf(r.path) ? ' · ' + folderOf(r.path) : '')) : 'Fișierul a fost mutat sau șters';
-    $('.star', tr).onclick = async e => { e.stopPropagation(); await api.update(r.path, { starred: !r.starred }); refreshHome(); };
-    $('[data-a="remove"]', tr).onclick = async e => { e.stopPropagation(); await api.remove(r.path); refreshHome(); };
-    const rv = $('[data-a="reveal"]', tr); if (rv) rv.onclick = e => { e.stopPropagation(); api.reveal(r.path); };
-    const open = async () => { if (!r.exists) { toast('Fișierul nu mai există în locul acela.', true); return; } openDocument(await api.open(r.path)); };
-    tr.onclick = open;
-    tr.onkeydown = e => { if (e.key === 'Enter') open(); };
-    tb.append(tr);
+  const actions = r => `${api.reveal && r.exists ? `<button class="iconbtn" data-a="reveal" title="${isMac ? 'Arată în Finder' : 'Arată în folder'}">${icon('folder')}</button>` : ''}<button class="iconbtn" data-a="remove" title="Scoate din listă">${icon('x')}</button>`;
+  const starBtn = r => `<button class="iconbtn star${r.starred ? ' on' : ''}" data-a="star" title="${r.starred ? 'Scoate steaua' : 'Marchează cu stea'}">${icon('star')}</button>`;
+  let wrap;
+  if (layout === 'grid') {
+    wrap = document.createElement('div'); wrap.className = 'docgrid';
+  } else {
+    wrap = document.createElement('table'); wrap.className = 'files';
+    wrap.innerHTML = `<colgroup><col style="width:68px"><col><col style="width:150px"><col class="col-size" style="width:96px"><col style="width:${api.reveal ? 84 : 48}px"></colgroup>
+      <thead><tr><th></th><th>Nume</th><th>Deschis</th><th class="col-size">Mărime</th><th></th></tr></thead><tbody></tbody>`;
   }
-  body.append(table);
+  const tb = layout === 'grid' ? wrap : $('tbody', wrap);
+  for (const r of rows) {
+    const sub = r.exists ? (folderOf(r.path) || 'PDF') : 'Fișierul a fost mutat sau șters';
+    const thumb = `<div class="thumb">${r.thumb ? '<img alt="" draggable="false">' : icon('doc')}</div>`;
+    let el;
+    if (layout === 'grid') {
+      el = document.createElement('div'); el.className = 'doccard' + (r.exists ? '' : ' missing');
+      el.innerHTML = `<div class="docthumb">${thumb}${starBtn(r)}<div class="acts">${actions(r)}</div></div>
+        <div class="docmeta"><div class="fname"></div><div class="fsub"><span>${fmtDate(r.openedAt)}</span><span class="dotsep">·</span><span>${fmtSize(r.size || 0)}</span></div></div>`;
+      el.title = r.exists ? r.path : sub;
+    } else {
+      el = document.createElement('tr'); el.className = 'row' + (r.exists ? '' : ' missing');
+      el.innerHTML = `<td>${thumb}</td>
+        <td><div class="namewrap"><div style="min-width:0"><div class="fname"></div><div class="fsub"></div></div>${starBtn(r)}</div></td>
+        <td class="cell-muted">${fmtDate(r.openedAt)}</td><td class="cell-muted col-size">${fmtSize(r.size || 0)}</td>
+        <td><div class="acts">${actions(r)}</div></td>`;
+      $('.fsub', el).textContent = sub;
+    }
+    el.tabIndex = 0;
+    if (r.thumb) $('img', el).src = r.thumb;
+    $('.fname', el).textContent = r.name.replace(/\.pdf$/i, '');
+    $('[data-a="star"]', el).onclick = async e => { e.stopPropagation(); await api.update(r.path, { starred: !r.starred }); fillLibrary(); };
+    $('[data-a="remove"]', el).onclick = async e => { e.stopPropagation(); await api.remove(r.path); fillLibrary(); };
+    const rv = $('[data-a="reveal"]', el); if (rv) rv.onclick = e => { e.stopPropagation(); api.reveal(r.path); };
+    const open = async () => { if (!r.exists) { toast('Fișierul nu mai există în locul acela.', true); return; } openDocument(await api.open(r.path)); };
+    el.onclick = open;
+    el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) open(); };
+    tb.append(el);
+  }
+  box.append(wrap);
 }
 
 function drawSignaturesView(body, lib) {
@@ -1025,7 +1112,6 @@ $$('.navitem').forEach(n => n.onclick = () => setView(n.dataset.view));
 $('#openBtn').onclick = openDialog;
 $('#fileIn').onchange = e => { openBrowserFile(e.target.files[0]); e.target.value = ''; };
 $('#fileIn').addEventListener('cancel', () => { state.pendingTool = null; });
-$('#search').oninput = () => refreshHome();
 $('#homeBack').onclick = () => setView('tools');
 $('#saveBtn').onclick = savePdf;
 $('#signBtn').onclick = () => $('#sigPop').classList.contains('show') ? closePop() : openPop();
@@ -1059,7 +1145,13 @@ $('#imgIn').onchange = e => {
   r.readAsDataURL(f);
 };
 
+let lastCmd = { c: null, t: 0 };
 function runCommand(cmd) {
+  // on Windows the menu bar is hidden, so shortcuts are handled here too; a menu accelerator
+  // that also fires for the same key press must not run the command twice
+  const now = performance.now();
+  if (cmd === lastCmd.c && now - lastCmd.t < 120) return;
+  lastCmd = { c: cmd, t: now };
   const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   const inEditor = !!state.doc && !onHome();
   switch (cmd) {
@@ -1088,11 +1180,14 @@ document.addEventListener('keydown', e => {
     if (state.sel) return select(null);
     if (!editing && Tools.escape()) return;
   }
-  if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); return cycleTab(e.shiftKey ? -1 : 1); }
-  if (!desk && mod) {                                   // in the desktop app the menu handles these
-    const map = { o: 'open', s: 'save', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit' };
-    if (e.key.toLowerCase() === 'z' && !editing) { e.preventDefault(); return runCommand(e.shiftKey ? 'redo' : 'undo'); }
-    if (map[e.key]) { e.preventDefault(); return runCommand(map[e.key]); }
+  if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); return runCommand(e.shiftKey ? 'prevTab' : 'nextTab'); }
+  if ((!desk || !isMac) && mod) {                       // on macOS the menu bar handles these
+    const k = e.key.toLowerCase();
+    const map = e.shiftKey ? { h: 'home', n: 'signature' }
+      : { o: 'open', s: 'save', w: desk ? 'closeTab' : null, '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit' };
+    if (k === 'z' && !editing) { e.preventDefault(); return runCommand(e.shiftKey ? 'redo' : 'undo'); }
+    if (k === 'y' && !isMac && !editing) { e.preventDefault(); return runCommand('redo'); }
+    if (map[k]) { e.preventDefault(); return runCommand(map[k]); }
   }
   if (editing || $('#modal').classList.contains('show') || !state.doc || onHome()) return;
   const it = state.items.find(i => i.id === state.sel);

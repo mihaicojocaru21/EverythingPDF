@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "private": true,
   "description": "Semnează documente PDF local, fără internet",
   "main": "main.js",
@@ -112,5 +112,22 @@
       ],
       "multiLanguageInstaller": false
     }
+  },
+  "dependencies": {
+    "@fontsource/arizonia": "^5.3.0",
+    "@fontsource/birthstone": "^5.3.0",
+    "@fontsource/caveat": "^5.3.0",
+    "@fontsource/comforter": "^5.3.0",
+    "@fontsource/corinthia": "^5.3.0",
+    "@fontsource/ephesis": "^5.3.0",
+    "@fontsource/italianno": "^5.3.0",
+    "@fontsource/kaushan-script": "^5.3.0",
+    "@fontsource/la-belle-aurore": "^5.3.0",
+    "@fontsource/marck-script": "^5.3.0",
+    "@fontsource/mea-culpa": "^5.3.0",
+    "@fontsource/petit-formal-script": "^5.3.0",
+    "@fontsource/qwigley": "^5.3.0",
+    "@fontsource/the-nautigal": "^5.3.0",
+    "@fontsource/zeyada": "^5.3.0"
   }
 }

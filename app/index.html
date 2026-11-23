@@ -56,18 +56,19 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 5h6M14 10h4.5M14 15h3"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-cards" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   <symbol id="i-extract" viewBox="0 0 24 24"><path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h5"/></symbol>
 </svg>
 
 <header class="top">
   <div class="brand">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z" fill="#fff"/><path d="M8.5 16.5c1-2 1.8-2 1.6-.6s.9 1.2 1.6-.2.9-.8 1.2.2 1 .6 1.8-.3" stroke="#1f47b8" stroke-width="1.4"/></svg></div>
     <span class="brandname">EverythingPDF</span>
   </div>
   <nav class="tabs" id="tabs" hidden></nav>
-  <div id="topHome" class="tophome">
-    <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Caută în documente" autocomplete="off"></label>
-  </div>
+  <div id="topHome" class="tophome"></div>
   <div id="topEditor" class="topeditor" hidden>
     <span class="lockbadge" id="lockBadge" hidden title="Documentul se va salva protejat cu parolă"><svg class="i"><use href="#i-lock"/></svg>Parolă</span>
     <button class="btn primary" id="saveBtn"><svg class="i"><use href="#i-save"/></svg><span>Salvează</span></button>
@@ -76,7 +77,7 @@
 
 <div class="shell">
   <nav class="side" id="side">
-    <button class="navitem on" data-view="recent"><svg class="i"><use href="#i-clock"/></svg><span>Recente</span></button>
+    <button class="navitem on" data-view="recent"><svg class="i"><use href="#i-home"/></svg><span>Acasă</span></button>
     <button class="navitem" data-view="starred"><svg class="i"><use href="#i-star"/></svg><span>Cu stea</span><span class="count" id="starCount"></span></button>
     <div class="sep"></div>
     <button class="navitem" data-view="tools"><svg class="i"><use href="#i-wand"/></svg><span>Unelte PDF</span></button>

@@ -82,6 +82,13 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 /* ---------------- window ---------------- */
+// The app draws its own top bar on both systems: on macOS it sits under the traffic lights,
+// on Windows the native min/max/close buttons are overlaid on it in the app's own colors.
+const HEADER_H = 56;
+const overlay = () => nativeTheme.shouldUseDarkColors
+  ? { color: '#26272b', symbolColor: '#ececef', height: HEADER_H - 1 }
+  : { color: '#ffffff', symbolColor: '#1d1f23', height: HEADER_H - 1 };
+nativeTheme.on('updated', () => { if (win && !isMac) try { win.setTitleBarOverlay(overlay()); } catch {} });
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
 
@@ -95,12 +102,16 @@ function createWindow({ hidden = false } = {}) {
     title: APP_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7',
     show: false,
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 21 } } : { titleBarOverlay: overlay() }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
     },
   });
   win.once('ready-to-show', () => { if (!hidden) win.show(); });
+  const fs = v => () => win?.webContents.send('fullscreen', v);   // traffic lights disappear in full screen
+  win.on('enter-full-screen', fs(true)); win.on('leave-full-screen', fs(false));
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
