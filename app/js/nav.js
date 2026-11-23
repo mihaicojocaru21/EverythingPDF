@@ -32,7 +32,7 @@ const Nav = (() => {
   chip.className = 'backchip'; chip.hidden = true;
   chip.onclick = () => goBack();
   function here() { return { top: viewer.scrollTop, left: viewer.scrollLeft, page: currentPageIndex() + 1, doc: state.doc }; }
-  function jump(idx, top, { remember = true } = {}) {
+  async function jump(idx, top, { remember = true } = {}) {
     const p = state.pages[idx]; if (!p) return;
     if (remember) {
       back = here();
@@ -41,14 +41,24 @@ const Nav = (() => {
       chip.hidden = false;
       clearTimeout(backTimer); backTimer = setTimeout(() => { chip.hidden = true; }, 12000);
     }
-    const y = top == null ? -16 : Math.max(0, top * state.scale - 24);
+    // The destination is usually the space above a heading: snap to the heading line itself,
+    // so it sits at the very top and the end of the previous section stays out of view.
+    let line = null;
+    if (top != null) {
+      try { line = (await pageLines(idx)).find(l => l.y > top + 1) || null; } catch {}
+      if (line && line.y - top > line.size * 4) line = null;           // nothing right below → keep the raw spot
+    }
+    const lineTop = line ? line.y - line.size * 0.95 : top;
+    const y = lineTop == null ? -16 : Math.max(0, lineTop * state.scale - 10);
     viewer.scrollTo({ top: p.el.offsetTop + y, behavior: 'smooth' });
-    if (top != null) flash(p, top);
+    if (line) flash(p, line);
   }
-  function flash(p, top) {        // briefly mark where the jump landed
+  function flash(p, l) {          // briefly highlight the line the jump landed on
     const m = document.createElement('div'); m.className = 'jumpmark';
-    m.style.top = (top / p.h * 100) + '%';
-    p.el.append(m); setTimeout(() => m.remove(), 1600);
+    const x0 = Math.max(0, l.x0 - 6), y0 = l.y - l.size * 0.95 - 3;
+    m.style.left = (x0 / p.w * 100) + '%'; m.style.top = (y0 / p.h * 100) + '%';
+    m.style.width = ((Math.min(p.w, l.x1 + 6) - x0) / p.w * 100) + '%'; m.style.height = ((l.size * 1.25 + 6) / p.h * 100) + '%';
+    p.el.append(m); setTimeout(() => m.remove(), 2200);
   }
   function goBack() {
     if (!back || back.doc !== state.doc) { reset(); return false; }
@@ -113,11 +123,19 @@ const Nav = (() => {
     const c = info();
     if (c.toc) addTocBoxes(p, i, c.toc);
   }
+  // Rows matched by text replace the PDF's own links on that row: some exporters shift those by a line,
+  // so a click on a chapter would open the next one. Rows we could not confirm keep the PDF's link.
   function addTocBoxes(p, i, toc) {
-    const mine = toc.entries.filter(e => e.from === i && e.page != null);
+    const mine = toc.entries.filter(e => e.from === i && e.page != null && e.r);
     if (!mine.length || p.el.querySelector('.plink.toc')) return;
-    const l = layerOf(p);
-    for (const e of mine) l.append(box(p, e.r, { page: e.page, top: e.top, toc: true }, `Mergi la pagina ${e.page + 1}`));
+    const l = layerOf(p), real = [...l.querySelectorAll('.plink:not(.toc)')];
+    for (const e of mine) {
+      const c = (e.r.y + e.r.h / 2) / p.h * 100;
+      const hit = real.filter(a => { const t = parseFloat(a.style.top), h = parseFloat(a.style.height); return c >= t && c <= t + h; });
+      if (hit.length && e.top == null) continue;
+      hit.forEach(a => a.remove());
+      l.append(box(p, e.r, { page: e.page, top: e.top, toc: true }, `Mergi la pagina ${e.page + 1}`));
+    }
   }
 
   /* ---------------- text lines of a page (PDF text or OCR) ---------------- */
@@ -173,16 +191,28 @@ const Nav = (() => {
     const doc = state.doc;
     c.tocPromise = (async () => {
       const n = state.pages.length, limit = Math.min(n, Math.max(8, Math.min(30, Math.ceil(n * 0.15))));
-      const entries = [], tocPages = new Set();
+      const entries = [], tocPages = new Set(), linked = [];
       for (let i = 0; i < limit; i++) {
         if (doc !== state.doc) return null;
         const lines = await pageLines(i);
         const hasHead = lines.slice(0, 6).some(l => TOC_HEAD.test(l.norm));
-        if ((await pageLinks(i)).filter(k => k.target.dest).length >= 3) continue;   // this page already has real links
         const found = [];
         lines.forEach(l => { const e = entryOf(l); if (e) found.push({ ...e, line: l }); });
         const asc = found.slice(1).filter((e, k) => e.num >= found[k].num).length;
         const ok = found.length >= (hasHead ? 2 : 4) && asc >= (found.length - 1) * 0.7 && (hasHead || found.filter(e => e.lead).length >= 2 || found.length >= 6);
+        const real = (await pageLinks(i)).filter(k => k.target.dest);
+        if (!ok && real.length >= 3) {             // a linked table of contents: list its rows in the panel
+          for (const k of real) {
+            const mid = k.r.y + k.r.h * 0.7;
+            const near = lines.filter(l => l.y > k.r.y + k.r.h * 0.3 && l.y < k.r.y + k.r.h + l.size * 0.4 && l.x1 > k.r.x && l.x0 < k.r.x + k.r.w)
+              .sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid))[0];
+            const words = near ? near.text : '';
+            const title = words.replace(/\s*(?:[.·…_]\s*){2,}\s*\d*\s*$/, '').replace(/\s+\d{1,4}$/, '').trim();
+            const d = title && await resolveDest(k.target.dest);
+            if (d) linked.push({ from: i, title, page: d.idx, top: d.top, linked: true });
+          }
+          continue;
+        }
         if (!ok) continue;
         tocPages.add(i);
         for (const e of found) {
@@ -190,7 +220,7 @@ const Nav = (() => {
           entries.push({ from: i, title: e.title, num: e.num, r: { x: l.x0 - 2, y: l.y - l.size * 0.95, w: l.x1 - l.x0 + 4, h: l.size * 1.25 } });
         }
       }
-      if (!entries.length) return null;
+      if (!entries.length) return linked.length >= 3 ? { entries: linked, pages: [] } : null;
       // printed page number → page in the file: try page labels, then the offset that best matches titles
       let labels = null; try { labels = await doc.getPageLabels(); } catch {}
       if (labels && labels.every((l, k) => l === String(k + 1))) labels = null;     // plain 1..n says nothing
@@ -248,7 +278,7 @@ const Nav = (() => {
   function start() {
     reset();
     const doc = state.doc;
-    setTimeout(() => { if (doc === state.doc && state.pages.length) scanToc(); }, 600);
+    setTimeout(() => { if (doc === state.doc && state.pages.length) scanToc(); }, 300);
   }
 
   // After OCR the scanned pages have text: look for a table of contents again.
