@@ -275,7 +275,7 @@ async function openDocument(f) {
     toast(e?.name === 'PasswordException' ? 'PDF-ul e protejat cu parolă și nu poate fi deschis.' : 'Fișierul nu pare să fie un PDF valid.', true);
     return;
   }
-  const encrypted = await PDFOps.isEncrypted(bytes);
+  const encrypted = (await doc.getPermissions().catch(() => null)) !== null;   // instant (no second full parse of the file)
   const t = { doc, bytes, name: f.name, path: f.path || null, thumb: null, items: [], sel: null, undo: [], redo: [],
     version: f.isNew ? 1 : 0, savedVersion: 0, protect: null, isNew: !!f.isNew, encrypted, ocr: new Map(), scale: 1, anchor: null };
   tabs.splice(activeTab ? tabs.indexOf(activeTab) + 1 : tabs.length, 0, t);   // new tab opens next to the current one

@@ -52,12 +52,18 @@ async function readPdf(filePath) {
 /* ---------------- files from the OS (double-click, "Open with", dock) ---------------- */
 const pdfArgs = argv => argv.slice(1).filter(a => /\.pdf$/i.test(a) && !a.startsWith('-'));
 
+// Bring the window to the front, creating it if the user had closed it (macOS keeps the app running).
+function showWindow() {
+  if (!win) createWindow();
+  else { if (!win.isVisible()) win.show(); if (win.isMinimized()) win.restore(); }
+  if (isMac) app.focus({ steal: true });
+  win.focus();
+}
 async function sendFile(filePath) {
-  if (!win || !rendererReady) { pendingFiles.push(filePath); return; }
+  if (app.isReady()) showWindow();
+  if (!win || !rendererReady) { if (!pendingFiles.includes(filePath)) pendingFiles.push(filePath); return; }
   try {
     win.webContents.send('open-file', await readPdf(filePath));
-    if (win.isMinimized()) win.restore();
-    win.focus();
   } catch (e) {
     dialog.showErrorBox('Nu am putut deschide fișierul', String(e.message || e));
   }
@@ -76,7 +82,12 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 /* ---------------- window ---------------- */
-function createWindow() {
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
+
+// hidden: prepare a window in the background (after the user closes the last one on macOS),
+// so the next PDF opened from Finder or a Dock click shows up instantly.
+function createWindow({ hidden = false } = {}) {
   rendererReady = false;
   dirty = false;
   win = new BrowserWindow({
@@ -89,7 +100,7 @@ function createWindow() {
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (!hidden) win.show(); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -104,7 +115,10 @@ function createWindow() {
     });
     if (choice === 1) e.preventDefault(); else dirty = false;
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => {
+    win = null; rendererReady = false;
+    if (isMac && !quitting) setTimeout(() => { if (!win && !quitting) createWindow({ hidden: true }); }, 400);
+  });
 }
 
 /* ---------------- IPC ---------------- */
@@ -305,6 +319,6 @@ app.whenReady().then(() => {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion(), copyright: 'Semnează documente PDF local, fără internet.' });
   buildMenu();
   createWindow();
-  app.on('activate', () => { if (!win) createWindow(); });
+  app.on('activate', () => showWindow());
 });
 app.on('window-all-closed', () => { if (!isMac) app.quit(); });
