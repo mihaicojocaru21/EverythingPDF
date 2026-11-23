@@ -71,7 +71,6 @@ const nextFrame = () => new Promise(r => setTimeout(r, 0));
 function showEditor(on) {
   $('#home').hidden = on; $('#side').hidden = on; $('#editor').hidden = !on;
   $('#topHome').hidden = on; $('#topEditor').hidden = !on;
-  if (!on) closeDoc();
 }
 function setView(v) {
   state.view = v;
@@ -167,10 +166,88 @@ function drawSignaturesView(body, lib) {
   body.append(grid);
 }
 
-/* ================= open / close documents ================= */
-function confirmDiscard() {
-  return !isDirty() || confirm('Ai modificări nesalvate în documentul deschis. Renunți la ele?');
+/* ================= tabs: several documents open at once ================= */
+// Each tab keeps its own document state; the active tab's values live in `state` while it is shown.
+const TAB_FIELDS = ['doc', 'bytes', 'name', 'path', 'thumb', 'items', 'sel', 'undo', 'redo', 'version', 'savedVersion', 'protect', 'isNew', 'encrypted', 'ocr', 'scale'];
+const tabs = [];
+let activeTab = null;
+const onHome = () => $('#editor').hidden;
+const tabDirty = t => t === activeTab ? state.version !== state.savedVersion : t.version !== t.savedVersion;
+const anyDirty = () => tabs.some(tabDirty);
+function stashActive() {
+  if (!activeTab) return;
+  for (const k of TAB_FIELDS) activeTab[k] = state[k];
+  if (!onHome() && state.pages.length) activeTab.anchor = captureAnchor();
 }
+function leaveDocument() {             // hide the current document (it stays open in its tab)
+  stopPlacing(); closePop();
+  if (typeof Tools !== 'undefined') Tools.closeAll();
+  OCR.reset();
+  stashActive();
+  teardownPages();
+  state.previewBytes = null; state.mode = null; state.crop = null;
+}
+async function activateTab(t, fresh = false) {
+  if (t === activeTab && !onHome()) return;
+  if (activeTab && !onHome()) leaveDocument();
+  activeTab = t;
+  for (const k of TAB_FIELDS) state[k] = t[k];
+  state.previewBytes = null; state.mode = null; state.crop = null; state.pending = null;
+  document.title = t.name + ' — EverythingPDF';
+  $('#lockBadge').hidden = !state.protect;
+  showEditor(true); renderTabs(); updateDirty(); updateHistoryButtons();
+  const id = ++state.loadId;
+  await setupPages(id, !fresh && !!t.anchor);
+  if (id !== state.loadId) return;
+  if (!fresh && t.anchor) restoreAnchor(t.anchor);
+  renderItems();
+  OCR.start();
+}
+function renderTabs() {
+  const bar = $('#tabs'); bar.innerHTML = '';
+  bar.hidden = !tabs.length;
+  if (!tabs.length) return;
+  const home = document.createElement('button'); home.className = 'tab0' + (onHome() ? ' on' : ''); home.title = 'Documente și unelte';
+  home.innerHTML = icon('home') + '<span>Acasă</span>'; home.onclick = goHome; bar.append(home);
+  for (const t of tabs) {
+    const el = document.createElement('div'); el.className = 'dtab' + (t === activeTab && !onHome() ? ' on' : '');
+    el.title = t.path && !t.path.startsWith('mem:') ? t.path : t.name;
+    const name = document.createElement('span'); name.className = 'dname'; name.textContent = t.name.replace(/\.pdf$/i, '');
+    const dot = document.createElement('i'); dot.className = 'ddot'; dot.hidden = !tabDirty(t);
+    const x = document.createElement('button'); x.className = 'dx'; x.title = 'Închide documentul'; x.innerHTML = icon('x');
+    x.onclick = e => { e.stopPropagation(); closeTab(t); };
+    el.append(name, dot, x);
+    el.onclick = () => activateTab(t);
+    el.onauxclick = e => { if (e.button === 1) closeTab(t); };
+    bar.append(el);
+  }
+  bar.querySelector('.dtab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+async function closeTab(t) {
+  if (!t) return;
+  if (tabDirty(t) && !confirm(`„${t.name}” are modificări nesalvate. Închizi fără să salvezi?`)) return;
+  const idx = tabs.indexOf(t), wasActive = t === activeTab, visible = wasActive && !onHome();
+  if (wasActive) {
+    if (visible) leaveDocument(); else stashActive();
+    state.doc = null; activeTab = null;
+  }
+  t.doc?.destroy();
+  tabs.splice(idx, 1);
+  updateDirty();
+  if (visible) {
+    const next = tabs[Math.min(idx, tabs.length - 1)];
+    if (next) return activateTab(next);
+    showEditor(false); document.title = 'EverythingPDF'; refreshHome();
+  }
+  renderTabs();
+}
+function cycleTab(step) {
+  if (!tabs.length) return;
+  const i = onHome() ? (step > 0 ? -1 : 0) : tabs.indexOf(activeTab);
+  activateTab(tabs[(i + step + tabs.length) % tabs.length]);
+}
+
+/* ================= open / close documents ================= */
 async function openDialog() {
   if (desk) { const f = await desk.openPdf(); if (f) openDocument(f); else state.pendingTool = null; }
   else $('#fileIn').click();
@@ -185,8 +262,12 @@ async function openBrowserFile(file) {
 async function openDocument(f) {
   if (!f) return;
   if (f.error) { toast('Fișierul nu mai există în locul acela.', true); refreshHome(); return; }
-  if (!confirmDiscard()) return;
-  const id = ++state.loadId;
+  const already = f.path && tabs.find(t => t.path === f.path);
+  if (already) {                                        // already open → just switch to its tab
+    await activateTab(already);
+    if (state.pendingTool) { const tool = state.pendingTool; state.pendingTool = null; Tools.run(tool); }
+    return;
+  }
   const bytes = new Uint8Array(f.bytes);
   let doc;
   try { doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise; }
@@ -194,31 +275,15 @@ async function openDocument(f) {
     toast(e?.name === 'PasswordException' ? 'PDF-ul e protejat cu parolă și nu poate fi deschis.' : 'Fișierul nu pare să fie un PDF valid.', true);
     return;
   }
-  if (id !== state.loadId) { doc.destroy(); return; }
   const encrypted = await PDFOps.isEncrypted(bytes);
-  closeDoc();
-  Object.assign(state, { doc, bytes, name: f.name, path: f.path || null, thumb: null, items: [], sel: null, undo: [], redo: [], version: f.isNew ? 1 : 0, savedVersion: 0,
-    mode: null, crop: null, protect: null, previewBytes: null, isNew: !!f.isNew, encrypted, ocr: new Map() });
-  OCR.reset();
-  $('#docName').textContent = f.name; document.title = f.name + ' — EverythingPDF';
-  $('#lockBadge').hidden = true;
-  showEditor(true); updateDirty(); updateHistoryButtons();
-  await setupPages(id);
-  if (id !== state.loadId) return;
-  if (f.path) makeThumb(id);
+  const t = { doc, bytes, name: f.name, path: f.path || null, thumb: null, items: [], sel: null, undo: [], redo: [],
+    version: f.isNew ? 1 : 0, savedVersion: 0, protect: null, isNew: !!f.isNew, encrypted, ocr: new Map(), scale: 1, anchor: null };
+  tabs.splice(activeTab ? tabs.indexOf(activeTab) + 1 : tabs.length, 0, t);   // new tab opens next to the current one
+  await activateTab(t, true);
+  if (t !== activeTab) return;
+  if (f.path) makeThumb(state.loadId);
   if (encrypted) toast('Documentul are restricții de securitate de la autor. Îl poți citi, dar nu și modifica.', true);
-  if (state.pendingTool) { const t = state.pendingTool; state.pendingTool = null; Tools.run(t); }
-  OCR.start();
-}
-function closeDoc() {
-  stopPlacing(); closePop();
-  if (typeof Tools !== 'undefined') Tools.closeAll();
-  OCR.reset(); state.ocr = new Map();
-  teardownPages();
-  if (state.doc) { state.doc.destroy(); state.doc = null; }
-  state.items = []; state.version = state.savedVersion = 0; state.previewBytes = null; state.protect = null; state.mode = null; state.crop = null;
-  updateDirty();
-  document.title = 'EverythingPDF';
+  if (state.pendingTool) { const tool = state.pendingTool; state.pendingTool = null; Tools.run(tool); }
 }
 function teardownPages() {
   if (io) { io.disconnect(); io = null; }
@@ -234,7 +299,7 @@ async function reloadView() {
   const anchor = captureAnchor();
   teardownPages();
   if (state.doc) state.doc.destroy();
-  state.doc = doc;
+  state.doc = doc; if (activeTab) activeTab.doc = doc;
   await setupPages(id, true);
   restoreAnchor(anchor);
   renderItems();
@@ -252,11 +317,11 @@ function restoreAnchor(a) {
   viewer.scrollTop = p.el.offsetTop + a.f * p.el.offsetHeight; viewer.scrollLeft = a.left;
   updatePager();
 }
-async function goHome() {
-  if (!confirmDiscard()) return;
+async function goHome() {                 // documents stay open in their tabs
+  if (activeTab && !onHome()) leaveDocument();
   state.loadId++;
-  showEditor(false);
-  refreshHome();
+  showEditor(false); document.title = 'EverythingPDF';
+  renderTabs(); refreshHome();
 }
 async function makeThumb(id) {
   try {
@@ -406,9 +471,8 @@ function pushUndo(entry) {
 }
 function changed() { state.version++; updateDirty(); updateHistoryButtons(); }
 function updateDirty() {
-  const d = isDirty();
-  $('#dirtyDot').hidden = !d;
-  desk?.setDirty(d);
+  $$('#tabs .dtab').forEach((el, i) => { const dot = el.querySelector('.ddot'); if (dot && tabs[i]) dot.hidden = !tabDirty(tabs[i]); });
+  desk?.setDirty(anyDirty());
 }
 function updateHistoryButtons() { $('#undoBtn').disabled = !state.undo.length; $('#redoBtn').disabled = !state.redo.length; }
 let historyBusy = false;
@@ -960,7 +1024,6 @@ $('#fileIn').onchange = e => { openBrowserFile(e.target.files[0]); e.target.valu
 $('#fileIn').addEventListener('cancel', () => { state.pendingTool = null; });
 $('#search').oninput = () => refreshHome();
 $('#homeBack').onclick = () => setView('tools');
-$('#backBtn').onclick = goHome;
 $('#saveBtn').onclick = savePdf;
 $('#signBtn').onclick = () => $('#sigPop').classList.contains('show') ? closePop() : openPop();
 $('#textBtn').onclick = () => startPlacing({ type: 'text', text: 'Text', edit: true });
@@ -995,10 +1058,13 @@ $('#imgIn').onchange = e => {
 
 function runCommand(cmd) {
   const editing = document.activeElement?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-  const inEditor = !!state.doc;
+  const inEditor = !!state.doc && !onHome();
   switch (cmd) {
     case 'open': return openDialog();
     case 'home': return inEditor && goHome();
+    case 'closeTab': return inEditor ? closeTab(activeTab) : null;
+    case 'nextTab': return cycleTab(1);
+    case 'prevTab': return cycleTab(-1);
     case 'save': return inEditor && savePdf();
     case 'signature': return inEditor ? openModal(sig => startPlacing({ type: 'image', ...sig })) : openModal(null);
     case 'zoomIn': return inEditor && setScale(state.scale * 1.2);
@@ -1019,12 +1085,13 @@ document.addEventListener('keydown', e => {
     if (state.sel) return select(null);
     if (!editing && Tools.escape()) return;
   }
+  if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); return cycleTab(e.shiftKey ? -1 : 1); }
   if (!desk && mod) {                                   // in the desktop app the menu handles these
     const map = { o: 'open', s: 'save', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit' };
     if (e.key.toLowerCase() === 'z' && !editing) { e.preventDefault(); return runCommand(e.shiftKey ? 'redo' : 'undo'); }
     if (map[e.key]) { e.preventDefault(); return runCommand(map[e.key]); }
   }
-  if (editing || $('#modal').classList.contains('show') || !state.doc) return;
+  if (editing || $('#modal').classList.contains('show') || !state.doc || onHome()) return;
   const it = state.items.find(i => i.id === state.sel);
   if (it && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeItem(it.id); return; }
   if (it && e.key.startsWith('Arrow')) {
@@ -1052,7 +1119,7 @@ window.addEventListener('drop', async e => {
   if (desk?.pathForFile) { const p = desk.pathForFile(file); if (p) return openDocument(await desk.openPath(p)); }
   openBrowserFile(file);
 });
-if (!desk) window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+if (!desk) window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 function init() {               // called by tools.js once everything is loaded
   if (desk) {

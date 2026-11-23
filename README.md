@@ -12,6 +12,7 @@ Aplicație desktop (macOS și Windows) pentru lucrul cu PDF-uri: semnare, unelte
 - **PDF → Word** (.docx cu titluri, paragrafe, formatare) și **Word → PDF** (Microsoft Word / LibreOffice dacă sunt instalate, altfel convertor integrat)
 - **Filigran**, **numerotare pagini** (sare automat coperta), **decupare** (detectează marginile)
 - **Protejare cu parolă** (AES-256) și **redactare** reală (CNP, IBAN, e-mail, telefon detectate automat)
+- **Mai multe documente deschise deodată**, în taburi (⌘W închide, Ctrl+Tab comută)
 - Recente, documente cu stea, anulare/refacere pentru toate operațiile
 
 ## Dezvoltare
@@ -24,6 +25,7 @@ npm start          # pornește aplicația
 ## Build
 
 ```bash
+npm run app:install    # construiește versiunea universală și o instalează în Aplicații (înlocuiește versiunea veche)
 npm run dist:mac       # release/EverythingPDF-<versiune>-Mac.dmg (universal: Apple Silicon + Intel)
 npm run dist:win-zip   # release/…-Windows-x64-portabil.zip și -arm64-portabil.zip
 npm run dist:win       # installer .exe (NSIS) — pe Mac cu Apple Silicon necesită Rosetta
