@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('desktop', {
     check: () => ipcRenderer.invoke('update-check'),
     install: () => ipcRenderer.invoke('update-install'),
     restart: () => ipcRenderer.send('update-restart'),
+    cancel: () => ipcRenderer.send('update-cancel'),
     open: () => ipcRenderer.send('update-open'),
     version: () => ipcRenderer.invoke('app-version'),
     onStatus: cb => ipcRenderer.on('update-status', (_e, s) => cb(s)),

@@ -387,6 +387,7 @@ const newer = (a, b) => {
   return false;
 };
 let updateInfo = null, updater = null;
+let dl = null;            // the download in progress: { cancelled, abort() }
 const sendUpdate = s => { if (win && rendererReady) win.webContents.send('update-status', s); };
 // macOS: the .app bundle this copy runs from, and whether we may replace it
 // (not from the DMG, not from a quarantine "translocation" copy, and the folder must be writable by the user)
@@ -416,19 +417,30 @@ async function macDownloadAndUnpack() {
     sha = m && m[1];
   }
   // download with progress
-  const r = await net.fetch(zip.url, { headers: { 'User-Agent': 'EverythingPDF-updater' } });
+  // can be cancelled from the card; gives up if no data arrives for 45 seconds
+  const ctl = new AbortController(); let stall = null;
+  const kick = () => { clearTimeout(stall); stall = setTimeout(() => ctl.abort(new Error('The download stopped (no data for 45 seconds). Check your connection and try again.')), 45000); };
+  dl.abort = () => ctl.abort(new Error('cancelled'));
+  kick();
+  const r = await net.fetch(zip.url, { headers: { 'User-Agent': 'EverythingPDF-updater' }, signal: ctl.signal });
   if (!r.ok) throw new Error(`Download failed (${r.status})`);
   const total = +r.headers.get('content-length') || zip.size || 0, file = path.join(work, zip.name);
   const out = fss.createWriteStream(file), hash = require('crypto').createHash('sha512'), reader = r.body.getReader();
   let got = 0, lastPct = -1;
+  try {
   for (;;) {
     const { done, value } = await reader.read(); if (done) break;
+    if (dl.cancelled) throw new Error('cancelled');
+    kick();
     hash.update(value); got += value.length;
     if (!out.write(value)) await new Promise(res => out.once('drain', res));
     const pct = total ? Math.floor(got / total * 100) : 0;
-    if (pct !== lastPct) { lastPct = pct; sendUpdate({ state: 'downloading', percent: pct }); }
+    if (pct !== lastPct) { lastPct = pct; sendUpdate({ state: 'downloading', percent: pct, got, total }); }
   }
+  } catch (e) { out.destroy(); throw ctl.signal.aborted && ctl.signal.reason ? ctl.signal.reason : e; }
+  finally { clearTimeout(stall); }
   await new Promise((res, rej) => out.end(e => e ? rej(e) : res()));
+  if (dl.cancelled) throw new Error('cancelled');
   if (sha && hash.digest('base64') !== sha) throw new Error('The downloaded update is damaged (checksum mismatch). Try again later.');
   // unpack (ditto keeps the app's symlinks, permissions and signature intact) and check what we got
   const dest = path.join(work, 'app');
@@ -484,26 +496,38 @@ function getUpdater() {
   updater = require('electron-updater').autoUpdater;
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = true;
-  updater.on('download-progress', p => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
-  updater.on('update-downloaded', () => sendUpdate({ state: 'ready', version: updateInfo?.version }));
-  updater.on('error', e => sendUpdate({ state: 'error', message: e?.message || String(e) }));
+  updater.on('download-progress', p => { if (!dl?.cancelled) sendUpdate({ state: 'downloading', percent: Math.floor(p.percent || 0), got: p.transferred, total: p.total }); });
+  updater.on('update-downloaded', () => { if (!dl?.cancelled) sendUpdate({ state: 'ready', version: updateInfo?.version }); });
+  updater.on('error', e => { if (!dl?.cancelled) sendUpdate({ state: 'error', message: e?.message || String(e) }); });
   return updater;
 }
 ipcMain.handle('update-check', () => checkForUpdates(true));
 ipcMain.handle('app-version', () => app.getVersion());
 ipcMain.handle('update-install', async () => {
   if (!canSelfInstall()) { shell.openExternal(updateInfo?.url || RELEASES_URL); return false; }
+  if (dl) return true;                                   // already downloading
+  dl = { cancelled: false, abort() {} };
+  const me = dl;
   sendUpdate({ state: 'downloading', percent: 0 });
-  if (process.platform === 'darwin') {
-    try { await macDownloadAndUnpack(); sendUpdate({ state: 'ready', version: updateInfo.version }); }
-    catch (e) { sendUpdate({ state: 'error', message: e.message || String(e) }); }
-    return true;
-  }
-  const u = getUpdater();
-  await u.checkForUpdates();
-  await u.downloadUpdate();
+  try {
+    if (process.platform === 'darwin') await macDownloadAndUnpack();
+    else {
+      const { CancellationToken } = require('electron-updater'), u = getUpdater(), token = new CancellationToken();
+      me.abort = () => token.cancel();
+      await u.checkForUpdates();
+      if (me.cancelled) throw new Error('cancelled');
+      await u.downloadUpdate(token);
+    }
+    if (me.cancelled) throw new Error('cancelled');
+    if (process.platform === 'darwin') sendUpdate({ state: 'ready', version: updateInfo.version });
+  } catch (e) {
+    if (process.platform === 'darwin') fs.rm(path.join(path.dirname(macBundle()), '.EverythingPDF-update'), { recursive: true, force: true }).catch(() => {});
+    if (me.cancelled) sendUpdate({ state: 'cancelled', ...updateInfo, canInstall: canSelfInstall() });
+    else sendUpdate({ state: 'error', message: e.message || String(e) });
+  } finally { if (dl === me) dl = null; }
   return true;
 });
+ipcMain.on('update-cancel', () => { if (!dl) return; dl.cancelled = true; try { dl.abort(); } catch {} });
 ipcMain.on('update-restart', () => {
   if (process.platform === 'darwin') { if (!macPending) return; macSwap(true); dirty = false; allowClose = true; app.quit(); return; }
   allowClose = false; getUpdater().quitAndInstall(true, true);

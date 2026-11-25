@@ -18,8 +18,15 @@ const Updates = (() => {
   let card = null, last = null, dismissed = null;
   function close() { card?.remove(); card = null; }
   function show(s) {
+    if (s.state === 'downloading' && card?.dataset.state === 'downloading') {      // just move the bar
+      if (card.querySelector('b').textContent === 'Cancelling…') return;
+      const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+      card.querySelector('.updbar i').style.width = (s.percent || 0) + '%';
+      card.querySelector('.updbody p').textContent = `${s.percent || 0}%` + (s.total ? ` · ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
+      return;
+    }
     close();
-    card = document.createElement('div'); card.className = 'updcard'; card.setAttribute('role', 'status');
+    card = document.createElement('div'); card.className = 'updcard'; card.setAttribute('role', 'status'); card.dataset.state = s.state;
     const ic = document.createElement('div'); ic.className = 'updicon'; ic.innerHTML = icon(s.state === 'ready' ? 'check' : 'save');
     const body = document.createElement('div'); body.className = 'updbody';
     const h = document.createElement('b'), p = document.createElement('p');
@@ -28,6 +35,7 @@ const Updates = (() => {
     const b = (label, fn, primary) => { const x = document.createElement('button'); x.className = 'btn small' + (primary ? ' primary' : ' ghost'); x.textContent = label; x.onclick = fn; row.append(x); return x; };
     const x = document.createElement('button'); x.className = 'iconbtn updx'; x.title = 'Close'; x.innerHTML = icon('x');
     x.onclick = () => { if (s.state === 'available') dismissed = s.version; close(); };
+    if (s.state === 'downloading') x.hidden = true;        // a running download is stopped with Cancel, never hidden
     if (s.state === 'available') {
       h.textContent = `EverythingPDF ${s.version} is available`;
       // release notes: the first few bullet points, without Markdown headings or symbols
@@ -39,7 +47,10 @@ const Updates = (() => {
     } else if (s.state === 'downloading') {
       h.textContent = 'Downloading the update…';
       const bar = document.createElement('div'); bar.className = 'updbar'; const fill = document.createElement('i'); fill.style.width = (s.percent || 0) + '%'; bar.append(fill);
-      p.textContent = `${s.percent || 0}%`; body.append(bar);
+      const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+      p.textContent = `${s.percent || 0}%` + (s.total ? ` · ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
+      body.append(bar);
+      b('Cancel', () => { row.querySelector('button').disabled = true; h.textContent = 'Cancelling…'; U.cancel(); });
     } else if (s.state === 'ready') {
       h.textContent = 'Update ready';
       p.textContent = 'Restart EverythingPDF to finish. If you choose Later, it installs the next time you quit.';
@@ -58,7 +69,8 @@ const Updates = (() => {
   U.onStatus(s => {
     last = s;
     if (s.state === 'none') { close(); toast(`You’re up to date — EverythingPDF ${s.version} is the latest version.`); return; }
-    if (s.state === 'error') { if (card && /downloading/.test(card.textContent)) close(); toast('Couldn’t check for updates: ' + s.message, true); return; }
+    if (s.state === 'cancelled') { close(); toast('Update cancelled. You can install it any time from “Check for updates”.'); return; }
+    if (s.state === 'error') { const was = card?.dataset.state === 'downloading'; if (was) close(); toast((was ? 'The update couldn’t be downloaded: ' : 'Couldn’t check for updates: ') + s.message, true); return; }
     if (s.state === 'available' && dismissed === s.version && !s.manual) return;
     show(s);
   });
