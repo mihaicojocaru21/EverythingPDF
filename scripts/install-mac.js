@@ -24,7 +24,7 @@ if (process.argv.includes('--clean-only')) { cleanRegistrations(); console.log('
 
 // 1. build
 console.log(`\n▸ Construiesc EverythingPDF ${version} (universal)…`);
-run('npx', ['electron-builder', '--mac']);
+run('npx', ['electron-builder', '--mac', 'dmg']);
 const dmg = path.join(root, 'release', `EverythingPDF-${version}-Mac.dmg`);
 if (!fs.existsSync(dmg)) { console.error('Nu găsesc ' + dmg); process.exit(1); }
 

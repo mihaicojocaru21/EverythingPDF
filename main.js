@@ -377,9 +377,79 @@ const newer = (a, b) => {
 };
 let updateInfo = null, updater = null;
 const sendUpdate = s => { if (win && rendererReady) win.webContents.send('update-status', s); };
-// a Windows install made by the Setup.exe can update itself (the portable zip and macOS cannot)
-const canSelfInstall = () => process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR
-  && fss.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+// macOS: the .app bundle this copy runs from, and whether we may replace it
+// (not from the DMG, not from a quarantine "translocation" copy, and the folder must be writable by the user)
+const macBundle = () => path.resolve(process.execPath, '..', '..', '..');
+function macCanReplace() {
+  if (process.platform !== 'darwin' || !app.isPackaged) return false;
+  const b = macBundle();
+  if (!b.endsWith('.app') || b.startsWith('/Volumes/') || b.includes('/AppTranslocation/')) return false;
+  try { fss.accessSync(path.dirname(b), fss.constants.W_OK); fss.accessSync(b, fss.constants.W_OK); return true; } catch { return false; }
+}
+// a Windows install made by the Setup.exe updates through electron-updater; macOS through our own installer below
+const canSelfInstall = () => (process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR
+  && fss.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) || (macCanReplace() && !!updateInfo?.macZip);
+
+/* ---- macOS: download the release's .zip, check it, unpack it next to the app, swap the two when the app quits ---- */
+let macPending = null;     // { newApp, oldApp } once a verified update is unpacked and waiting
+const execP = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { maxBuffer: 1 << 20 }, (e, out) => e ? rej(e) : res(String(out))));
+async function macDownloadAndUnpack() {
+  const { zip, yml } = updateInfo.macZip, version = updateInfo.version;
+  const bundle = macBundle(), work = path.join(path.dirname(bundle), '.EverythingPDF-update');
+  await fs.rm(work, { recursive: true, force: true }); await fs.mkdir(work, { recursive: true });
+  // the expected checksum, published by electron-builder in latest-mac.yml
+  let sha = null;
+  if (yml) {
+    const t = await (await net.fetch(yml.url, { headers: { 'User-Agent': 'EverythingPDF-updater' } })).text();
+    const m = t.match(new RegExp(`url: ${zip.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+sha512: (\\S+)`));
+    sha = m && m[1];
+  }
+  // download with progress
+  const r = await net.fetch(zip.url, { headers: { 'User-Agent': 'EverythingPDF-updater' } });
+  if (!r.ok) throw new Error(`Download failed (${r.status})`);
+  const total = +r.headers.get('content-length') || zip.size || 0, file = path.join(work, zip.name);
+  const out = fss.createWriteStream(file), hash = require('crypto').createHash('sha512'), reader = r.body.getReader();
+  let got = 0, lastPct = -1;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    hash.update(value); got += value.length;
+    if (!out.write(value)) await new Promise(res => out.once('drain', res));
+    const pct = total ? Math.floor(got / total * 100) : 0;
+    if (pct !== lastPct) { lastPct = pct; sendUpdate({ state: 'downloading', percent: pct }); }
+  }
+  await new Promise((res, rej) => out.end(e => e ? rej(e) : res()));
+  if (sha && hash.digest('base64') !== sha) throw new Error('The downloaded update is damaged (checksum mismatch). Try again later.');
+  // unpack (ditto keeps the app's symlinks, permissions and signature intact) and check what we got
+  const dest = path.join(work, 'app');
+  await execP('/usr/bin/ditto', ['-x', '-k', file, dest]);
+  const name = (await fs.readdir(dest)).find(n => n.endsWith('.app'));
+  if (!name) throw new Error('The update package has no app inside.');
+  const newApp = path.join(dest, name);
+  const v = (await execP('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleShortVersionString', path.join(newApp, 'Contents', 'Info.plist')])).trim();
+  if (v !== version) throw new Error(`The update package is version ${v}, expected ${version}.`);
+  await execP('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', newApp]).catch(() => {});
+  await fs.rm(file, { force: true });
+  macPending = { newApp, oldApp: bundle, work };
+}
+// Runs after this process exits: swaps the bundles (putting the old one back if anything fails), then optionally reopens.
+function macSwap(relaunch) {
+  if (!macPending) return;
+  const { newApp, oldApp, work } = macPending; macPending = null;
+  const script = path.join(work, 'swap.sh');
+  fss.writeFileSync(script, `#!/bin/sh
+while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done
+OLD="$1"; NEW="$2"; BAK="$1.previous"
+rm -rf "$BAK"
+if mv "$OLD" "$BAK"; then
+  if mv "$NEW" "$OLD"; then rm -rf "$BAK"; else mv "$BAK" "$OLD"; fi
+fi
+rm -rf "$3"
+${relaunch ? 'open "$OLD"' : ''}
+`, { mode: 0o755 });
+  require('child_process').spawn('/bin/sh', [script, oldApp, newApp, work], { detached: true, stdio: 'ignore' }).unref();
+}
+// "Later": the update is applied when the app quits
+app.on('will-quit', () => { if (macPending) macSwap(false); });
 async function checkForUpdates(manual = false) {
   if (manual) showWindow();
   try {
@@ -389,7 +459,10 @@ async function checkForUpdates(manual = false) {
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     const j = await r.json(), version = String(j.tag_name || '').replace(/^v/, '');
     if (!version || !newer(version, app.getVersion())) { if (manual) sendUpdate({ state: 'none', version: app.getVersion() }); return; }
-    updateInfo = { version, notes: String(j.body || '').trim().slice(0, 600), url: j.html_url || RELEASES_URL };
+    const asset = re => (j.assets || []).map(a => ({ name: a.name, url: a.browser_download_url, size: a.size })).find(a => re.test(a.name));
+    const zip = asset(/-Mac\.zip$/i);
+    updateInfo = { version, notes: String(j.body || '').trim().slice(0, 600), url: j.html_url || RELEASES_URL,
+      macZip: zip ? { zip, yml: asset(/^latest-mac\.yml$/i) } : null };
     sendUpdate({ state: 'available', ...updateInfo, canInstall: canSelfInstall(), manual });
   } catch (e) {
     if (manual) sendUpdate({ state: 'error', message: net.isOnline() ? (e.message || String(e)) : 'You appear to be offline.' });
@@ -409,13 +482,21 @@ ipcMain.handle('update-check', () => checkForUpdates(true));
 ipcMain.handle('app-version', () => app.getVersion());
 ipcMain.handle('update-install', async () => {
   if (!canSelfInstall()) { shell.openExternal(updateInfo?.url || RELEASES_URL); return false; }
-  const u = getUpdater();
   sendUpdate({ state: 'downloading', percent: 0 });
+  if (process.platform === 'darwin') {
+    try { await macDownloadAndUnpack(); sendUpdate({ state: 'ready', version: updateInfo.version }); }
+    catch (e) { sendUpdate({ state: 'error', message: e.message || String(e) }); }
+    return true;
+  }
+  const u = getUpdater();
   await u.checkForUpdates();
   await u.downloadUpdate();
   return true;
 });
-ipcMain.on('update-restart', () => { allowClose = false; getUpdater().quitAndInstall(true, true); });
+ipcMain.on('update-restart', () => {
+  if (process.platform === 'darwin') { if (!macPending) return; macSwap(true); dirty = false; allowClose = true; app.quit(); return; }
+  allowClose = false; getUpdater().quitAndInstall(true, true);
+});
 ipcMain.on('update-open', () => shell.openExternal(updateInfo?.url || RELEASES_URL));
 
 app.whenReady().then(() => {

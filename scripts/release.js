@@ -21,6 +21,6 @@ console.log(`Publishing EverythingPDF ${pkg.version} to github.com/${repo.owner}
 const run = args => execFileSync('npx', ['electron-builder', ...args, '--publish', 'always', `-c.releaseInfo.releaseNotes=${notes}`],
   { cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 run(['--win', 'nsis', '--x64']);
-if (!onlyWin) run(['--mac', 'dmg']);
+if (!onlyWin) run(['--mac', 'dmg', 'zip']);              // the zip is what installed Macs download to update themselves
 console.log(`\nDone. Colleagues on older versions will see "EverythingPDF ${pkg.version} is available" within a few hours (or at the next start).`);
 console.log(`Release page: https://github.com/${repo.owner}/${repo.repo}/releases/tag/v${pkg.version}`);
