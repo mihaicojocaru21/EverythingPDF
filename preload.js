@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('desktop', {
     reveal: p => ipcRenderer.invoke('show-in-folder', p),
     onChange: cb => ipcRenderer.on('recents-changed', () => cb()),
   },
+  theme: { get: () => ipcRenderer.invoke('theme-get'), set: t => ipcRenderer.invoke('theme-set', t) },
   setDirty: v => ipcRenderer.send('set-dirty', v),
   writePdf: (p, bytes, thumb) => ipcRenderer.invoke('write-pdf', p, bytes, thumb),
   updates: {

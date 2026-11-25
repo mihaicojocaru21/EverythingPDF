@@ -91,6 +91,16 @@ const overlay = () => nativeTheme.shouldUseDarkColors
   ? { color: '#26272b', symbolColor: '#ececef', height: HEADER_H - 1 }
   : { color: '#ffffff', symbolColor: '#1d1f23', height: HEADER_H - 1 };
 nativeTheme.on('updated', () => { if (win && !isMac) try { win.setTitleBarOverlay(overlay()); } catch {} });
+// Light / dark / follow the system — chosen in Settings, remembered in theme.json, applied before the window opens.
+const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
+try { const t = JSON.parse(fss.readFileSync(themeFile(), 'utf8')).theme; if (['light', 'dark', 'system'].includes(t)) nativeTheme.themeSource = t; } catch {}
+ipcMain.handle('theme-get', () => nativeTheme.themeSource);
+ipcMain.handle('theme-set', (_e, t) => {
+  if (!['light', 'dark', 'system'].includes(t)) return;
+  nativeTheme.themeSource = t;
+  if (win) try { win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7'); } catch {}
+  fs.mkdir(path.dirname(themeFile()), { recursive: true }).then(() => fs.writeFile(themeFile(), JSON.stringify({ theme: t }))).catch(() => {});
+});
 let quitting = false, allowClose = false;
 app.on('before-quit', () => { quitting = true; });
 
@@ -359,7 +369,8 @@ function buildMenu() {
       ...(isMac ? [] : [{ type: 'separator' }, { role: 'about', label: `About ${APP_NAME}`, click: () => dialog.showMessageBox(win, { title: APP_NAME, message: `${APP_NAME} ${app.getVersion()}`, detail: 'Sign and edit PDFs on your computer, offline.' }) }]),
     ] },
   ];
-  if (isMac) template[0].submenu.splice(1, 0, { label: 'Check for Updates…', click: () => checkForUpdates(true) });
+  if (isMac) template[0].submenu.splice(1, 0, { label: 'Check for Updates…', click: () => checkForUpdates(true) }, { type: 'separator' }, { label: 'Settings…', accelerator: 'Cmd+,', click: send('settings') });
+  else template[0].submenu.splice(5, 0, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { type: 'separator' });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 

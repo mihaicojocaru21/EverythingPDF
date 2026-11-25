@@ -17,7 +17,44 @@ const Fill = (() => {
     { k: 'city', label: 'City', ph: 'Springfield', ac: 'address-level2' },
     { k: 'zip', label: 'Postal code', ph: '12345', ac: 'postal-code' },
     { k: 'country', label: 'Country', ph: 'United States', ac: 'country-name' },
+    { k: 'mc', label: 'MC number', ph: 'MC-123456', ac: 'off' },
+    { k: 'dot', label: 'USDOT number', ph: '1234567', ac: 'off' },
   ];
+  // The companies a document can have a section for (transport paperwork: rate confirmations, BOLs, CMRs…).
+  // Auto-fill only fills the section of the company you are, so the shipper's or broker's lines stay empty.
+  const PARTIES = {
+    carrier: ['carrier', 'motor carrier', 'carrier information', 'carrier info', 'carrier details', 'trucking company', 'hauler', 'driver', 'transporter', 'transportator', 'transportatorul', 'transportatori', 'carausul', 'operator de transport'],
+    broker: ['broker', 'freight broker', 'brokerage', 'broker information', 'intermediary', 'forwarder', 'freight forwarder', 'casa de expeditii', 'expeditor de marfa'],
+    shipper: ['shipper', 'ship from', 'shipped from', 'pickup', 'pick up', 'pick up location', 'origin', 'consignor', 'sender', 'loading', 'expeditor', 'expeditorul', 'incarcare', 'locul incarcarii', 'loc incarcare'],
+    consignee: ['consignee', 'receiver', 'ship to', 'shipped to', 'deliver to', 'delivery', 'delivery location', 'destination', 'recipient', 'unloading', 'destinatar', 'destinatarul', 'descarcare', 'locul descarcarii', 'loc descarcare'],
+    customer: ['customer', 'bill to', 'billed to', 'bill to party', 'client', 'clientul', 'payer', 'third party', 'beneficiary', 'beneficiar', 'beneficiarul', 'platitor', 'buyer', 'seller', 'vendor', 'supplier', 'furnizor', 'cumparator', 'vanzator', 'notify party'],
+  };
+  const PARTY_NAME = { carrier: 'Carrier', broker: 'Broker', shipper: 'Shipper', consignee: 'Consignee', customer: 'Customer / Bill to' };
+  // the company a piece of text names: anywhere in a label, or only in the first words of a heading
+  function partyIn(text, heading) {
+    let w = words(text); if (!w) return null;
+    if (heading) w = w.split(' ').slice(0, 3).join(' ');
+    w = ' ' + w + ' ';
+    let best = null, len = 0;
+    for (const [k, list] of Object.entries(PARTIES)) for (const ph of list) if (ph.length > len && w.includes(' ' + ph + ' ')) { best = k; len = ph.length; }
+    return best;
+  }
+  // which company's section a spot on the page belongs to: its own label first ("Carrier name:"), else the nearest
+  // heading above it in the same column ("SHIPPER" … "Name: ____"). Headings side by side: the one closest on the left wins.
+  function partyAt(lines, x, y, label) {
+    const own = label && partyIn(label); if (own) return own;
+    let best = null, by = -Infinity, bx = -Infinity;
+    for (const l of lines) {
+      if (l.y >= y - 1 || y - l.y > 420) continue;
+      for (const t of l.items) {
+        const str = t.str.trim();
+        if (!str || str.length > 48 || t.x > x + 30) continue;
+        const q = partyIn(str, true); if (!q) continue;
+        if (l.y > by + 1 || (Math.abs(l.y - by) <= 1 && t.x > bx)) { best = q; by = l.y; bx = t.x; }
+      }
+    }
+    return best;
+  }
   // Words that label each detail on forms, in English and Romanian (compared without diacritics or punctuation).
   const LABELS = {
     name: ['name', 'full name', 'your name', 'printed name', 'print name', 'name printed', 'signer name', 'name of signer', 'contact name', 'driver name', 'nume', 'numele', 'nume complet', 'nume si prenume', 'numele si prenumele', 'prenume si nume', 'nume prenume', 'subsemnatul', 'subsemnata'],
@@ -31,6 +68,8 @@ const Fill = (() => {
     city: ['city', 'town', 'oras', 'orasul', 'localitate', 'localitatea', 'municipiu', 'municipiul'],
     zip: ['zip', 'zip code', 'postal code', 'postcode', 'post code', 'cod postal'],
     country: ['country', 'tara', 'tara de resedinta'],
+    mc: ['mc', 'mc number', 'mc no', 'mc num', 'icc mc', 'icc', 'motor carrier number', 'docket number', 'carrier mc'],
+    dot: ['dot', 'usdot', 'us dot', 'dot number', 'dot no', 'usdot number', 'us dot number', 'carrier dot'],
     date: ['date', 'dated', 'date signed', 'signing date', 'today s date', 'data', 'data semnarii', 'data completarii', 'data intocmirii'],
   };
   const fold = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9@.+]+/g, ' ').trim();
@@ -74,7 +113,7 @@ const Fill = (() => {
       if (fq && !(key.startsWith(fq) || key.includes(' ' + fq))) return;
       seen.add(key); out.push({ value, label });
     };
-    for (const k of ['name', 'email', 'phone', 'company', 'title', 'address', 'city', 'zip', 'country', 'date']) if (v[k]) add(v[k], labelOf(k));
+    for (const k of ['name', 'email', 'phone', 'company', 'title', 'address', 'city', 'zip', 'country', 'mc', 'dot', 'date']) if (v[k]) add(v[k], labelOf(k));
     for (const h of store.get('textHistory', [])) add(h, 'Recent');
     return out.slice(0, fq ? 7 : 9);
   }
@@ -231,18 +270,19 @@ const Fill = (() => {
       prevEnd = it.x + it.w;
     }
     const text = chars.map(c => c.ch).join(''), out = [];
-    const re = /([\p{L}][\p{L}0-9 .'’\/-]{0,48}?)\s*(?::|(?=\s*[_.…]{4,}))\s*([_.…\s]*)/gu;
-    let m;
+    const re = /([\p{L}][\p{L}0-9 .'’\/#№-]{0,48}?)\s*(?::|(?=\s*[_.…]{4,}))\s*([_.…\s]*)/gu;
+    let m, lastEnd = 0;
     while ((m = re.exec(text))) {
       const key = keyFor(m[1]);
       const end = m.index + m[0].length, after = text.slice(end);
-      const filled = /^[^\s_.…]/.test(after) && !/^\p{L}[\p{L} .'’\/-]{0,48}?\s*(?::|[_.…]{4,})/u.test(after);
+      const filled = /^[^\s_.…]/.test(after) && !/^\p{L}[\p{L}0-9 .'’\/#№-]{0,48}?\s*(?::|[_.…]{4,})/u.test(after);
       if (key && !filled) {
         const blank = m[2], startIdx = m.index + m[0].length - blank.length, lead = blank.search(/[_.…]/);
         const at = chars[startIdx + (lead >= 0 ? lead : 0)] || chars[chars.length - 1];
         const x = lead >= 0 ? at.x + line.size * 0.15 : (chars[startIdx - 1]?.x1 ?? at.x) + line.size * 0.35;
-        out.push({ key, x, label: m[1].trim() });
+        out.push({ key, x, label: m[1].trim(), ctx: text.slice(lastEnd, m.index) + ' ' + m[1] });
       }
+      lastEnd = m.index + m[0].length;
       if (m[0].length === 0) re.lastIndex++;
     }
     return out;
@@ -258,38 +298,64 @@ const Fill = (() => {
       return;
     }
     busy('Looking for fields to fill…');
-    let fields = 0, placed = 0;
-    const before = snap(), skipped = new Set();
+    const spots = [];        // { key, party, fill() }
+    const before = snap();
+    let form = false;
     try {
-      const form = await hasForm();
+      form = await hasForm();
       for (let i = 0; i < state.pages.length; i++) {
         const lines = await Nav.pageLines(i);
         if (form) {
           for (const a of await widgets(i)) {
             if (a.fieldType !== 'Tx' || a.readOnly || String(current(a)).trim()) continue;
-            const k = keyFor(await fieldLabel(i, a, lines));
-            if (k && v[k]) { setValue(a.fieldName, v[k]); fields++; } else if (k) skipped.add(labelOf(k));
+            const label = await fieldLabel(i, a, lines), k = keyFor(label); if (!k) continue;
+            const r = rectOf(state.pages[i], a);
+            const name = a.fieldName.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\d\[\].]+/g, ' ');
+            spots.push({ key: k, party: partyIn(name) || partyAt(lines, r.x, r.y + r.h * 0.5, label), fill: () => setValue(a.fieldName, v[k]) });
           }
           continue;
         }
         const pg = state.pages[i];
         for (const line of lines) for (const b of blanksOnLine(line)) {
-          if (!v[b.key]) { skipped.add(labelOf(b.key)); continue; }
           const fs = clamp(Math.round(line.size * 2) / 2, 7, 16);
           const y = line.y - fs * 1.05;
           if (state.items.some(it => it.page === i && Math.abs(it.y - y) < fs && it.x < b.x + 40 && it.x + it.w > b.x - 4)) continue;   // already filled
-          // plain text, like handwriting on a form (not the last style used for free text)
-          const it = { id: ++uid, page: i, type: 'text', text: v[b.key], fontSize: fs, ...TEXT_DEFAULTS, w: 0, h: 0, x: b.x, y };
-          if (b.key === 'date') { it.date = Date.now(); it.fmt = dateFormat(); }
-          state.items.push(it); placed++;
-          if (b.x > pg.w - 20) it.x = pg.w - 60;
+          spots.push({ key: b.key, party: partyAt(lines, b.x, line.y, b.ctx), fill: () => {
+            // plain text, like handwriting on a form (not the last style used for free text)
+            const it = { id: ++uid, page: i, type: 'text', text: v[b.key], fontSize: fs, ...TEXT_DEFAULTS, w: 0, h: 0, x: b.x, y };
+            if (b.key === 'date') { it.date = Date.now(); it.fmt = dateFormat(); }
+            if (b.x > pg.w - 20) it.x = pg.w - 60;
+            state.items.push(it);
+          } });
         }
       }
     } finally { idle(); }
-    if (placed) { renderItems(); commit(before); }
-    const n = fields + placed;
-    if (!n) toast(skipped.size ? `Found fields for ${[...skipped].join(', ')}, but those details are empty in My Details.` : 'No fields to fill were found in this document.', !skipped.size);
-    else toast(`Filled ${n} ${n === 1 ? 'field' : 'fields'}. Check them — you can edit, move or delete any of them.` + (skipped.size ? ` Missing in My Details: ${[...skipped].join(', ')}.` : ''));
+
+    // Documents with sections for several companies: fill only yours.
+    const parties = [...new Set(spots.map(x => x.party).filter(Boolean))];
+    let me = profile().role || null;
+    if (parties.length && !me) {
+      {
+        const opts = Object.keys(PARTY_NAME).filter(k => parties.includes(k) || k === 'carrier').slice(0, 4);
+        const pick = await ask({ title: 'Which company are you on this document?', message: `It has sections for ${parties.map(k => PARTY_NAME[k]).join(', ')}. Auto-fill fills only your section, and remembers your choice (you can change it in My Details).`,
+          buttons: [{ label: 'Cancel', value: null }, ...opts.map((k, j) => ({ label: PARTY_NAME[k], value: k, kind: k === 'carrier' ? 'primary' : undefined }))] });
+        if (!pick) return;
+        me = pick; const cur = profile(); cur.role = me; store.set('profile', cur);
+      }
+    }
+    const skipped = new Set(), others = new Set();
+    let n = 0;
+    for (const x of spots) {
+      // another company's section; or, on a document with sections, a spot outside every section (e.g. the broker's letterhead)
+      if (x.party && x.party !== me) { others.add(PARTY_NAME[x.party]); continue; }
+      if (!x.party && parties.length && x.key !== 'date') continue;
+      if (!v[x.key]) { skipped.add(labelOf(x.key)); continue; }
+      x.fill(); n++;
+    }
+    if (n && !form) { renderItems(); commit(before); }
+    const left = others.size ? ` Left ${[...others].join(', ')} empty.` : '';
+    if (!n) toast(skipped.size ? `Found fields for ${[...skipped].join(', ')}, but those details are empty in My Details.` : spots.length ? `Nothing to fill in your section (${PARTY_NAME[me] || 'yours'}).${left}` : 'No fields to fill were found in this document.', !skipped.size && !spots.length);
+    else toast(`Filled ${n} ${n === 1 ? 'field' : 'fields'}${me && parties.length ? ` in the ${PARTY_NAME[me]} section` : ''}. Check them — you can edit, move or delete any of them.${left}` + (skipped.size ? ` Missing in My Details: ${[...skipped].join(', ')}.` : ''));
   }
 
   /* ---------------- My Details page ---------------- */
@@ -311,6 +377,14 @@ const Fill = (() => {
       };
       lab.append(s, inp); grid.append(lab);
     }
+    const rl = document.createElement('label'); rl.className = 'proffield';
+    const rs = document.createElement('span'); rs.textContent = 'On transport documents I am the';
+    const sel = document.createElement('select'); sel.className = 'input';
+    for (const [k, l] of [['', 'Ask me'], ...Object.entries(PARTY_NAME)]) { const o = document.createElement('option'); o.value = k; o.textContent = l; sel.append(o); }
+    sel.value = p.role || '';
+    sel.onchange = () => { const cur = profile(); cur.role = sel.value || undefined; store.set('profile', cur); status.textContent = 'Saved'; status.classList.add('on'); clearTimeout(t); t = setTimeout(() => status.classList.remove('on'), 1400); };
+    const rh = document.createElement('small'); rh.className = 'muted'; rh.textContent = 'Auto-fill fills only that company’s section.';
+    rl.append(rs, sel, rh); grid.append(rl);
     const foot = document.createElement('div'); foot.className = 'proffoot';
     const hist = store.get('textHistory', []);
     const clear = document.createElement('button'); clear.className = 'btn ghost small'; clear.textContent = `Clear typing history (${hist.length})`; clear.disabled = !hist.length;
@@ -323,7 +397,7 @@ const Fill = (() => {
   $('#fillBtn').dataset.menu = '1';
   $('#fillBtn').onclick = e => {
     const v = values(), entries = [{ head: 'Insert your details' }];
-    const keys = ['name', 'email', 'phone', 'company', 'title', 'address', 'city', 'zip', 'country'].filter(k => v[k]);
+    const keys = ['name', 'email', 'phone', 'company', 'title', 'address', 'city', 'zip', 'country', 'mc', 'dot'].filter(k => v[k]);
     for (const k of keys) entries.push({ label: `${labelOf(k)}: ${v[k].length > 34 ? v[k].slice(0, 33) + '…' : v[k]}`, icon: 'text', action: () => startPlacing({ type: 'text', text: v[k] }) });
     if (!keys.length) entries.push({ label: 'Add your details…', icon: 'user', action: openProfile });
     entries.push('-', { label: 'Auto-fill this document', icon: 'wand', action: autoFill });
@@ -331,5 +405,5 @@ const Fill = (() => {
     Tools.showMenu(e.currentTarget, entries);
   };
 
-  return { attach, closeSuggest, remember, decorate, autoFill, hasForm, drawProfileView, openProfile, keyFor, blanksOnLine, values };
+  return { attach, closeSuggest, remember, decorate, autoFill, hasForm, drawProfileView, openProfile, keyFor, blanksOnLine, values, partyIn, partyAt };
 })();

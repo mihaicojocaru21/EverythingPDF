@@ -64,6 +64,7 @@
   <symbol id="i-al-center" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></symbol>
   <symbol id="i-al-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6"/></symbol>
   <symbol id="i-fill" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 10h4M7 14h7"/><path d="M15.5 9.5l1.5 1.5 2.5-3"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
@@ -90,6 +91,8 @@
     <button class="navitem" data-view="tools"><svg class="i"><use href="#i-wand"/></svg><span>PDF Tools</span></button>
     <button class="navitem" data-view="profile"><svg class="i"><use href="#i-user"/></svg><span>My Details</span></button>
     <button class="navitem" data-view="signatures"><svg class="i"><use href="#i-pen"/></svg><span>My Signatures</span><span class="count" id="sigCount"></span></button>
+    <div class="sep"></div>
+    <button class="navitem" data-view="settings"><svg class="i"><use href="#i-gear"/></svg><span>Settings</span></button>
     <div class="open"><button class="btn primary" id="openBtn"><svg class="i"><use href="#i-open"/></svg><span>Open File</span></button></div>
   </nav>
 
@@ -200,6 +203,7 @@
 <script src="js/fill.js"></script>
 <script src="js/search.js"></script>
 <script src="js/updates.js"></script>
+<script src="js/settings.js"></script>
 <script src="js/tools.js"></script>
 </body>
 </html>
