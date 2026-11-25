@@ -231,10 +231,11 @@ const FILTERS = {
   word: [{ name: 'Word Documents', extensions: ['docx', 'doc', 'odt', 'rtf'] }],
   docx: [{ name: 'Word Document', extensions: ['docx'] }],
   zip: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+  image: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }],
 };
 ipcMain.handle('pick-files', async (_e, kind, multi) => {
   const r = await dialog.showOpenDialog(win, {
-    title: kind === 'word' ? 'Choose a Word document' : 'Choose PDF files', defaultPath: lastDir,
+    title: kind === 'word' ? 'Choose a Word document' : kind === 'image' ? 'Choose images' : 'Choose PDF files', defaultPath: lastDir,
     filters: FILTERS[kind] || FILTERS.pdf, properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
   });
   if (r.canceled) return [];
@@ -334,7 +335,10 @@ function buildMenu() {
       { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
       { label: 'Home', accelerator: 'CmdOrCtrl+Shift+H', click: send('home') },
       { type: 'separator' },
-      { label: 'Save…', accelerator: 'CmdOrCtrl+S', click: send('save') },
+      { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
+      { label: 'Save a Copy…', accelerator: 'CmdOrCtrl+Shift+S', click: send('saveCopy') },
+      { type: 'separator' },
+      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: send('print') },
       { type: 'separator' },
       { label: 'New Signature…', accelerator: 'CmdOrCtrl+Shift+N', click: send('signature') },
       { type: 'separator' },
@@ -370,7 +374,7 @@ function buildMenu() {
     ] },
   ];
   if (isMac) template[0].submenu.splice(1, 0, { label: 'Check for Updates…', click: () => checkForUpdates(true) }, { type: 'separator' }, { label: 'Settings…', accelerator: 'Cmd+,', click: send('settings') });
-  else template[0].submenu.splice(5, 0, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { type: 'separator' });
+  else template[0].submenu.splice(8, 0, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { type: 'separator' });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 

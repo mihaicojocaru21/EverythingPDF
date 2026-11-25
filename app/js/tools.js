@@ -848,20 +848,27 @@ const Tools = (() => {
     { id: 'split', t: 'Split PDF', d: 'By ranges, every N pages, or automatically by chapter.', i: 'split', c: '#e5533d' },
     { id: 'organize', t: 'Organize pages', d: 'Reorder, delete, extract or add pages.', i: 'grid', c: '#e5533d' },
     { id: 'rotate', t: 'Rotate PDF', d: 'Rotate all pages or just the ones you choose.', i: 'rot-r', c: '#e5533d' },
+    { id: 'batch', t: 'Batch process', d: 'Compress, number, watermark, protect or rotate many PDFs at once.', i: 'layers', c: '#e5533d' },
+    { id: 'compare', t: 'Compare PDFs', d: 'See exactly what changed between two versions of a document.', i: 'compare', c: '#e5533d' },
     { sec: 'Optimize and convert' },
     { id: 'compress', t: 'Compress PDF', d: 'A smaller file, with text just as sharp.', i: 'compress', c: '#2e9e62' },
     { id: 'pdf2word', t: 'PDF to Word', d: 'An editable .docx with headings and paragraphs.', i: 'word', c: '#2f6bf3' },
     { id: 'word2pdf', t: 'Word to PDF', d: 'Turn a Word document into a PDF.', i: 'pdf', c: '#2f6bf3' },
+    { id: 'img2pdf', t: 'Images to PDF', d: 'Photos or scans (JPG, PNG) into one PDF, a page per image.', i: 'image', c: '#2f6bf3' },
     { id: 'ocr', t: 'Recognize text (OCR)', d: 'Scans become text you can select, search and export.', i: 'text', c: '#2e9e62' },
     { sec: 'Edit and secure' },
-    { id: 'sign', t: 'Sign', d: 'Your signature, text and the date, anywhere on the page.', i: 'pen', c: '#7c5ce6' },
+    { id: 'sign', t: 'Sign', d: 'Your signature, initials, text and the date, anywhere on the page.', i: 'pen', c: '#7c5ce6' },
+    { id: 'edit', t: 'Edit text', d: 'Change the words already in the PDF.', i: 'edit', c: '#7c5ce6' },
+    { id: 'markup', t: 'Highlight & notes', d: 'Highlight, underline or strike out text, and add comments.', i: 'highlight', c: '#7c5ce6' },
+    { id: 'draw', t: 'Draw', d: 'Pen, checkmarks, crosses, arrows and shapes.', i: 'draw', c: '#7c5ce6' },
     { id: 'watermark', t: 'Watermark', d: 'Text or an image over the pages, like “CONFIDENTIAL”.', i: 'drop', c: '#7c5ce6' },
     { id: 'numbers', t: 'Page numbers', d: 'Page numbers that skip the cover automatically.', i: 'hash', c: '#7c5ce6' },
     { id: 'crop', t: 'Crop PDF', d: 'Trim the margins, by hand or detected automatically.', i: 'crop', c: '#7c5ce6' },
     { id: 'protect', t: 'Protect with password', d: 'AES-256 encryption, with print and copy permissions.', i: 'lock', c: '#d64545' },
     { id: 'redact', t: 'Redact', d: 'Permanently hide personal IDs, IBANs, emails or any text.', i: 'redact', c: '#d64545' },
   ];
-  const startTool = id => id === 'merge' || id === 'word2pdf' ? setView(id) : openWithTool(id);
+  const VIEW_TOOLS = ['merge', 'word2pdf', 'img2pdf', 'batch', 'compare'];
+  const startTool = id => VIEW_TOOLS.includes(id) ? setView(id) : openWithTool(id);
   // compact tool buttons for the home page
   function drawQuickTools(el, ids) {
     for (const id of ids) {
@@ -874,7 +881,7 @@ const Tools = (() => {
     let grid = null;
     for (const t of TOOL_LIST) {
       if (t.sec) { body.append(h('div', { class: 'tsec' }, t.sec)); grid = h('div', { class: 'toolgrid' }); body.append(grid); continue; }
-      grid.append(h('button', { class: 'tcard', onclick: () => t.id === 'merge' || t.id === 'word2pdf' ? setView(t.id) : openWithTool(t.id) },
+      grid.append(h('button', { class: 'tcard', onclick: () => startTool(t.id) },
         h('div', { class: 'ticon', style: `background:${t.c}` }, ico(t.i)), h('b', {}, t.t), h('small', {}, t.d)));
     }
   }
@@ -883,6 +890,9 @@ const Tools = (() => {
     if (map[tool]) return openPanel(map[tool]);
     if (tool === 'organize' || tool === 'rotate') { openOrganizer(); if (tool === 'rotate' && org) { org.sel = new Set(state.pages.map((_, i) => i)); drawOrganizer(); toast('All pages are selected — choose Left or Right.'); } return; }
     if (tool === 'sign') return openPop();
+    if (tool === 'edit') return Annot.setEdit(true);
+    if (tool === 'markup') return Annot.setTool({ kind: 'highlight', color: store.get('annot.hl', '#ffe14d') });
+    if (tool === 'draw') return Annot.setTool({ kind: 'ink', color: store.get('annot.ink', '#111111'), lw: store.get('annot.lw', 1.8) });
     if (tool === 'ocr') return OCR.start(true);
   }
 
@@ -915,6 +925,9 @@ const Tools = (() => {
     { label: 'Compress PDF', icon: 'compress', action: () => openPanel('compress') },
     { label: 'Split PDF', icon: 'split', action: () => openPanel('split') },
     { label: 'Export to Word (.docx)', icon: 'word', action: () => openPanel('word') },
+    '-',
+    { label: 'Apply to Other PDFs…', icon: 'layers', action: () => Extras.applyToOthers() },
+    { label: 'Print…', icon: 'print', kbd: isMac ? '⌘P' : 'Ctrl+P', action: printPdf },
   ]);
   $('#tocBtn').onclick = () => openPanel('toc');
   $('#panelClose').onclick = closePanel;

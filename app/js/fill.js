@@ -229,7 +229,7 @@ const Fill = (() => {
       Object.assign(el.style, { left: r.x / p.w * 100 + '%', top: r.y / p.h * 100 + '%', width: r.w / p.w * 100 + '%', height: r.h / p.h * 100 + '%' });
       el.addEventListener('pointerdown', e => e.stopPropagation());
       el.addEventListener('click', e => e.stopPropagation());
-      el.addEventListener('keydown', e => { if (e.key !== 'Tab') e.stopPropagation(); });
+      el.addEventListener('keydown', e => { if (e.key !== 'Tab' && !appShortcut(e)) e.stopPropagation(); });
       l.append(el);
     }
   }

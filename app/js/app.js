@@ -126,9 +126,10 @@ function showEditor(on) {
   $('#home').hidden = on; $('#side').hidden = on; $('#editor').hidden = !on;
   $('#topHome').hidden = on; $('#topEditor').hidden = !on;
 }
+const HOME_TOOLS = ['merge', 'word2pdf', 'img2pdf', 'batch', 'compare'];
 function setView(v) {
   state.view = v;
-  const nav = ['merge', 'word2pdf'].includes(v) ? 'tools' : v;
+  const nav = HOME_TOOLS.includes(v) ? 'tools' : v;
   $$('.navitem').forEach(n => n.classList.toggle('on', n.dataset.view === nav));
   refreshHome();
 }
@@ -196,8 +197,8 @@ async function refreshHome() {
   const v = state.view;
   const body = $('#homeBody');
   $('#home').dataset.view = v;
-  $('#homeTitle').textContent = { recent: 'Home', starred: 'Starred', signatures: 'My Signatures', tools: 'PDF Tools', merge: 'Merge PDF', word2pdf: 'Word to PDF', profile: 'My Details', settings: 'Settings' }[v];
-  $('#homeBack').hidden = !['merge', 'word2pdf'].includes(v);
+  $('#homeTitle').textContent = { recent: 'Home', starred: 'Starred', signatures: 'My Signatures', tools: 'PDF Tools', merge: 'Merge PDF', word2pdf: 'Word to PDF', profile: 'My Details', settings: 'Settings', img2pdf: 'Images to PDF', batch: 'Batch Process', compare: 'Compare PDFs' }[v];
+  $('#homeBack').hidden = !HOME_TOOLS.includes(v);
   if (['recent', 'starred'].includes(v)) {
     $('#homeActions').innerHTML = '';
     if (body.dataset.view !== v) buildLibrary(body, v);
@@ -213,6 +214,9 @@ async function refreshHome() {
   if (v === 'signatures') return drawSignaturesView(body, loadLib());
   if (v === 'profile') return Fill.drawProfileView(body);
   if (v === 'settings') return Settings.draw(body);
+  if (v === 'img2pdf') return Extras.drawImagesView(body, actions);
+  if (v === 'batch') return Extras.drawBatchView(body, actions);
+  if (v === 'compare') return Extras.drawCompareView(body, actions);
   if (v === 'tools') return Tools.drawToolsView(body);
   if (v === 'merge') return Tools.drawMergeView(body, actions);
   if (v === 'word2pdf') return Tools.drawWordView(body);
@@ -308,7 +312,7 @@ function drawSignaturesView(body, lib) {
 
 /* ================= tabs: several documents open at once ================= */
 // Each tab keeps its own document state; the active tab's values live in `state` while it is shown.
-const TAB_FIELDS = ['doc', 'bytes', 'name', 'path', 'thumb', 'items', 'sel', 'undo', 'redo', 'version', 'savedVersion', 'protect', 'isNew', 'encrypted', 'ocr', 'form', 'scale'];
+const TAB_FIELDS = ['doc', 'bytes', 'name', 'path', 'thumb', 'items', 'sel', 'undo', 'redo', 'version', 'savedVersion', 'protect', 'isNew', 'encrypted', 'ocr', 'form', 'scale', 'saveMode'];
 const tabs = [];
 let activeTab = null;
 const onHome = () => $('#editor').hidden;
@@ -320,7 +324,7 @@ function stashActive() {
   if (!onHome() && state.pages.length) activeTab.anchor = captureAnchor();
 }
 function leaveDocument() {             // hide the current document (it stays open in its tab)
-  stopPlacing(); closePop();
+  stopPlacing(); closePop(); Annot.setTool(null); Annot.setEdit(false);
   if (typeof Tools !== 'undefined') Tools.closeAll();
   OCR.reset(); Nav.reset(); Fill.closeSuggest(); Search.reset();
   stashActive();
@@ -543,6 +547,7 @@ async function renderPage(p) {
   renderTextLayer(p);
   Nav.decorate(p);
   Fill.decorate(p);
+  Annot.decorate(p);
 }
 // Selectable text over the page: the PDF's own text, or the OCR result for scanned pages.
 async function renderTextLayer(p) {
@@ -607,7 +612,7 @@ viewer.addEventListener('click', e => {
   select(null);
   // a plain click on the page (not a drag, not text selection, no tool open) starts a text box there
   const page = e.target.closest('.page');
-  if (!page || had || e.detail > 1 || state.mode || state.encrypted || !downAt || store.get('clickToText', true) === false) return;
+  if (!page || had || e.detail > 1 || Annot.active() || state.mode || state.encrypted || !downAt || store.get('clickToText', true) === false) return;
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || String(getSelection()).trim()) return;
   if (e.target.closest('a, .ffield, input, select, textarea, button')) return;
   const pageIdx = +page.dataset.i, pg = state.pages[pageIdx], r = page.getBoundingClientRect();
@@ -683,6 +688,7 @@ async function applyBytes(fn, { flatten = false, msg = 'Applying changes…' } =
 
 // Drawing rectangles on a page: crop area or redaction boxes.
 function onLayerPointerDown(e) {
+  if (Annot.pointerDown(e)) return;
   if (!state.mode || e.button !== 0 || e.target !== e.currentTarget || state.pending) return;
   e.preventDefault();
   const layer = e.currentTarget, pageIdx = +layer.dataset.page, pg = state.pages[pageIdx];
@@ -886,9 +892,10 @@ function renderItems() {
   $$('.item').forEach(n => n.remove());
   for (const it of state.items) {
     const pg = state.pages[it.page]; if (!pg) continue;
-    const el = document.createElement('div'); el.className = 'item' + (it.type === 'redact' ? ' redact' : '') + (state.sel === it.id ? ' sel' : ''); el.dataset.id = it.id;
+    const el = document.createElement('div'); el.className = 'item' + (it.type === 'redact' ? ' redact' : '') + (BOX_TYPES.has(it.type) && it.type !== 'image' && it.type !== 'redact' ? ' ' + it.type : '') + (state.sel === it.id ? ' sel' : ''); el.dataset.id = it.id;
     if (it.type === 'image') { const img = new Image(); img.src = it.src; img.draggable = false; el.append(img); }
     else if (it.type === 'redact') { el.title = 'Redacted area'; }
+    else if (Annot.TYPES.has(it.type)) Annot.render(el, it);
     else {
       const t = document.createElement('span'); t.className = 'txt'; t.textContent = shownText(it);
       t.addEventListener('dblclick', () => editText(el, it));
@@ -899,29 +906,33 @@ function renderItems() {
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
     if (it.type === 'text') el.append(textBar(el, it));
+    if (it.cover) Annot.renderCover(pg, it);
     pg.layer.append(el);
     place(el, it);
     interact(el, it);
   }
 }
+const BOX_TYPES = new Set(['image', 'redact', 'draw', 'note', 'mark']);
 function positionItems() {
   for (const it of state.items) { const el = $(`.item[data-id="${it.id}"]`); if (el) place(el, it); }
 }
 function place(el, it) {
   const s = state.scale;
   el.style.left = it.x * s + 'px'; el.style.top = it.y * s + 'px';
-  if (it.type === 'image' || it.type === 'redact') { el.style.width = it.w * s + 'px'; el.style.height = it.h * s + 'px'; }
+  if (BOX_TYPES.has(it.type)) { el.style.width = it.w * s + 'px'; el.style.height = it.h * s + 'px'; if (Annot.TYPES.has(it.type)) Annot.place(el, it, s); }
   else {
     styleTxt(el.firstChild, it, s);
     it.w = el.offsetWidth / s; it.h = el.offsetHeight / s;
+    if (it.cover) Annot.placeCover(it, s);
     if (el.classList.contains('sel')) fitBar(el);
   }
 }
 function interact(el, it) {
   el.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.tbar') || el.querySelector('[contenteditable="true"]')) return;
+    if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.tbar') || e.target.closest('.notepop') || el.querySelector('[contenteditable="true"]')) return;
     e.preventDefault(); e.stopPropagation();
     select(it.id); viewer.focus({ preventScroll: true });
+    if (it.type === 'mark') return;                      // highlights stay on their words
     const resize = e.target.classList.contains('rs');
     const sx = e.clientX, sy = e.clientY, before = snap();
     const o = { x: it.x, y: it.y, w: it.w, h: it.h, fs: it.fontSize };
@@ -934,6 +945,11 @@ function interact(el, it) {
       if (resize) {
         if (it.type === 'image') { it.w = clamp(o.w + dx, 16, pg.w - o.x); it.h = it.w * o.h / o.w; }
         else if (it.type === 'redact') { it.w = clamp(o.w + dx, 4, pg.w - o.x); it.h = clamp(o.h + dy, 4, pg.h - o.y); }
+        else if (it.type === 'draw') {
+          if (it.kind === 'check' || it.kind === 'cross') { it.w = clamp(o.w + dx, 6, pg.w - o.x); it.h = it.w * o.h / o.w; }
+          else { it.w = clamp(o.w + dx, 4, pg.w - o.x); it.h = clamp(o.h + dy, 4, pg.h - o.y); }
+        }
+        else if (it.type === 'note') return;
         else it.fontSize = clamp(o.fs * (o.w + dx) / o.w, 5, 96);
       } else {
         it.x = clamp(o.x + dx, 0, Math.max(0, pg.w - it.w));
@@ -948,15 +964,18 @@ function interact(el, it) {
       if (raf) { cancelAnimationFrame(raf); apply(); }
       if (moved && resize && it.type === 'text') { rememberText(it); const l = el.querySelector('.tsize'); if (l) l.textContent = Math.round(it.fontSize) + ' pt'; }
       if (moved) commit(before);
+      else if (it.type === 'note' && !resize) Annot.openNote(el, it);
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
   el.addEventListener('click', e => e.stopPropagation());
 }
-function editText(el, it, placedBefore) {
+// ⌘/Ctrl+S, P (and Shift+S) still reach the app while typing in a text box or form field
+const appShortcut = e => (e.metaKey || e.ctrlKey) && !e.altKey && /^[sp]$/i.test(e.key);
+function editText(el, it, placedBefore, caret) {
   const t = el.firstChild, before = placedBefore || snap(), old = it.text;
   t.contentEditable = 'true'; t.focus();
-  const r = document.createRange(); r.selectNodeContents(t);
+  const r = document.createRange(); r.selectNodeContents(t); if (caret === 'end') r.collapse(false);
   const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   const done = () => {
     t.contentEditable = 'false';
@@ -982,7 +1001,7 @@ function editText(el, it, placedBefore) {
   t.addEventListener('keydown', e => {
     const sk = styleKey(e); if (sk) { e.preventDefault(); e.stopPropagation(); setTextProp(el, it, sk, !it[sk]); return; }
     if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); t.blur(); if (e.key === 'Enter') select(null); }
-    e.stopPropagation();
+    if (!appShortcut(e)) e.stopPropagation();
   });
 }
 function select(id) {
@@ -1021,7 +1040,7 @@ function startPlacing(p) {
   $('#hint').innerHTML = 'Click on the page to place it · <b>Esc</b> to cancel';
   ghost.innerHTML = '';
   if (p.type === 'image') {
-    const w = SIG_W * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
+    const w = (p.w || SIG_W) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
     const img = new Image(); img.src = p.src; ghost.append(img);
   } else {
     ghost.style.width = ghost.style.height = 'auto';
@@ -1051,7 +1070,7 @@ function onLayerClick(e) {
   const pg = state.pages[pageIdx], p = state.pending, before = snap();
   let it;
   if (p.type === 'image') {
-    const w = Math.min(SIG_W, pg.w * 0.36), h = w / p.ratio;
+    const w = Math.min(p.w || SIG_W, pg.w * 0.36), h = w / p.ratio;
     it = { id: ++uid, page: pageIdx, type: 'image', src: p.src, w, h, x: px - w / 2, y: py - h / 2 };
   } else {
     const fs = suggestFontSize(pageIdx, py);
@@ -1068,6 +1087,8 @@ function onLayerClick(e) {
 /* ================= signature library + popover ================= */
 const loadLib = () => store.get('semnaturi', []);
 const saveLib = l => store.set('semnaturi', l);
+const loadInitials = () => store.get('initials', []);
+const INI_W = 46;            // width of placed initials, in PDF points
 function closePop() { $('#sigPop').classList.remove('show'); }
 function openPop() {
   const pop = $('#sigPop'), lib = loadLib();
@@ -1081,6 +1102,18 @@ function openPop() {
   const add = document.createElement('button'); add.className = 'btn addsig'; add.innerHTML = icon('plus') + 'Add signature';
   add.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig })); };
   pop.append(add);
+  // initials: a smaller mark for "Initial here" boxes
+  const ih = document.createElement('div'); ih.className = 'pophead'; ih.textContent = 'Initials'; pop.append(ih);
+  const irow = document.createElement('div'); irow.className = 'initrow';
+  for (const s of loadInitials()) {
+    const b = document.createElement('button'); b.className = 'sig ini'; b.title = 'Place your initials';
+    const img = new Image(); img.src = s.src; img.alt = 'initials'; b.append(img);
+    b.onclick = () => startPlacing({ type: 'image', src: s.src, ratio: s.ratio, w: INI_W });
+    irow.append(b);
+  }
+  const addI = document.createElement('button'); addI.className = 'btn small ghost'; addI.innerHTML = icon('plus') + (loadInitials().length ? '' : 'Add initials'); addI.title = 'Add initials';
+  addI.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig, w: INI_W }), 'initials'); };
+  irow.append(addI); pop.append(irow);
   const r = $('#signBtn').getBoundingClientRect();
   pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 6 + 'px';
   pop.classList.add('show');
@@ -1092,10 +1125,15 @@ document.addEventListener('pointerdown', e => {
 /* ================= signature dialog ================= */
 let tab = 'type', color = COLORS[0], font = store.get('font', FONTS[0].f), strokes = [], uploadSrc = null, onSig = null;
 const pad = $('#pad'), pctx = pad.getContext('2d');
-function openModal(cb) {
-  onSig = cb; strokes = []; uploadSrc = null;
+let modalKind = 'signature';
+function openModal(cb, kind = 'signature') {
+  onSig = cb; strokes = []; uploadSrc = null; modalKind = kind;
+  $('#modal').classList.toggle('initials', kind === 'initials');
+  $('#modal .dialog').setAttribute('aria-label', kind === 'initials' ? 'New initials' : 'New signature');
   $('#upPreview').textContent = 'Choose a clear photo of your signature on white paper'; $('#imgIn').value = '';
-  $('#typeIn').value = store.get('name', '');
+  const nm = store.get('name', '') || Fill.values().name || '';
+  $('#typeIn').value = kind === 'initials' ? nm.split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('') : nm;
+  $('#typeIn').placeholder = kind === 'initials' ? 'Your initials, e.g. KR' : 'Your full name';
   $('#modal').classList.add('show');
   setTab(tab); drawFonts();
 }
@@ -1200,7 +1238,7 @@ async function buildSignature() {
   return trim(cv);
 }
 function drawColors() {
-  const box = $('#colors'); box.innerHTML = '<span class="muted">Culoare</span>';
+  const box = $('#colors'); box.innerHTML = '<span class="muted">Color</span>';
   COLORS.forEach(c => {
     const b = document.createElement('button'); b.className = 'color' + (c === color ? ' on' : '');
     b.style.background = c; b.title = c;
@@ -1223,10 +1261,13 @@ function drawFonts() {
 async function useSignature() {
   const sig = await buildSignature();
   if (!sig) { toast(tab === 'type' ? 'Type your name first.' : tab === 'draw' ? 'Draw your signature first.' : 'Choose an image first.', true); return; }
-  if (tab === 'type') store.set('name', $('#typeIn').value.trim());
-  const lib = loadLib(); lib.unshift(sig); saveLib(lib.slice(0, 12));
+  if (modalKind === 'initials') { const l = loadInitials(); l.unshift(sig); store.set('initials', l.slice(0, 4)); }
+  else {
+    if (tab === 'type') store.set('name', $('#typeIn').value.trim());
+    const lib = loadLib(); lib.unshift(sig); saveLib(lib.slice(0, 12));
+  }
   const cb = onSig; closeModal();
-  if (cb) cb(sig); else { refreshHome(); toast('Signature saved.'); }
+  if (cb) cb(sig); else { refreshHome(); toast(modalKind === 'initials' ? 'Initials saved.' : 'Signature saved.'); }
 }
 
 /* ================= export ================= */
@@ -1262,6 +1303,8 @@ async function renderItemsInto(bytes, items) {
     const pdf = await PDFOps.load(b), pages = pdf.getPages(), cache = new Map();
     for (const it of marks) {
       const p = pages[it.page]; if (!p) continue;
+      if (it.cover) Annot.bakeCover(pdf, p, it);
+      if (Annot.TYPES.has(it.type)) { Annot.bake(pdf, p, it); continue; }
       let src = it.src, w = it.w, h = it.h;
       if (it.type === 'text') ({ src, w, h } = textToPng(it));
       if (!cache.has(src)) cache.set(src, await pdf.embedPng(src));
@@ -1311,18 +1354,23 @@ async function saveBytes(name, bytes, kind = 'pdf') {
 // A document opened from disk can be saved over the original or as a copy; new documents (merge, Word → PDF) always get a name.
 const canReplace = () => !!(desk?.writePdf && state.path && !state.path.startsWith('mem:') && !state.isNew);
 // Returns true when the document was saved.
-async function savePdf() {
+async function savePdf(opts = {}) {
   if (!state.doc || state.saving) return false;
+  // text being typed counts: finish it first
+  const ed = document.activeElement; if (ed?.isContentEditable || ed?.classList?.contains('ffield')) { ed.blur(); await nextFrame(); }
   if (state.encrypted) { toast('This document has security restrictions and can’t be modified.', true); return false; }
   if (!isDirty() && !state.items.length) { toast('There are no changes to save.'); return false; }
   let mode = 'copy';
-  if (canReplace()) {
+  if (opts.copy) mode = 'copy';
+  else if (canReplace() && state.saveMode === 'replace') mode = 'replace';      // chose "Save" before: ⌘S just saves
+  else if (canReplace()) {
     mode = await ask({
       tone: 'save', title: 'Save changes',
       message: `Update “${state.name}” with your changes, or keep the original as it is and save a copy?`,
       buttons: [{ label: 'Cancel', value: null, left: true }, { label: 'Save as Copy…', value: 'copy' }, { label: 'Save', value: 'replace', kind: 'primary' }],
     });
     if (!mode) return false;
+    if (mode === 'replace') state.saveMode = 'replace';
   }
   if (state.previewBytes) await Tools.applyPending();     // a watermark/numbers preview counts as wanted
   const btn = $('#saveBtn'); state.saving = true; btn.disabled = true;
@@ -1352,6 +1400,41 @@ async function savePdf() {
     console.error(e); toast('Couldn’t save the PDF: ' + e.message, true);
     return false;
   } finally { idle(); state.saving = false; btn.disabled = false; }
+}
+
+// Print: the document as it will be saved (with signatures, text and drawings), through the system print dialog.
+async function printPdf() {
+  if (!state.doc) return;
+  const ed = document.activeElement; if (ed?.isContentEditable) { ed.blur(); await nextFrame(); }
+  busy('Preparing to print…', 0);
+  let frame = null, doc = null;
+  try {
+    const bytes = await buildOutput({ protect: false });
+    doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
+    const urls = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i), vp1 = pg.getViewport({ scale: 1 });
+      const k = Math.min(200 / 72, Math.sqrt(16e6 / (vp1.width * vp1.height)));          // ~200 dpi
+      const vp = pg.getViewport({ scale: k }), cv = document.createElement('canvas');
+      cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      await pg.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp, intent: 'print' }).promise;
+      urls.push({ url: URL.createObjectURL(await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92))), land: vp1.width > vp1.height });
+      cv.width = 0; busy('Preparing to print…', i / doc.numPages);
+    }
+    frame = document.createElement('iframe');
+    Object.assign(frame.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0', visibility: 'hidden' });
+    document.body.append(frame);
+    const d = frame.contentDocument;
+    d.open(); d.write(`<!doctype html><html><head><title>${state.name.replace(/[<&]/g, '')}</title><style>@page{margin:0}html,body{margin:0;padding:0}
+      .p{width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;break-after:page;page-break-after:always;overflow:hidden}
+      .p:last-child{break-after:auto;page-break-after:auto} img{max-width:100%;max-height:100%;display:block}</style></head><body>${urls.map(u => `<div class="p"><img src="${u.url}"></div>`).join('')}</body></html>`);
+    d.close();
+    await Promise.all([...d.images].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+    idle();
+    frame.contentWindow.focus(); frame.contentWindow.print();
+    setTimeout(() => { urls.forEach(u => URL.revokeObjectURL(u.url)); frame?.remove(); }, 60000);
+  } catch (e) { console.error(e); toast('Couldn’t print: ' + (e.message || e), true); frame?.remove(); }
+  finally { idle(); doc?.destroy(); }
 }
 
 // Unsaved work when closing a document or the window: Save / Don't Save / Cancel.
@@ -1390,7 +1473,9 @@ $('#openBtn').onclick = openDialog;
 $('#fileIn').onchange = e => { openBrowserFile(e.target.files[0]); e.target.value = ''; };
 $('#fileIn').addEventListener('cancel', () => { state.pendingTool = null; });
 $('#homeBack').onclick = () => setView('tools');
-$('#saveBtn').onclick = savePdf;
+$('#saveBtn').onclick = () => savePdf();
+$('#printBtn').onclick = printPdf;
+if (isMac) { $('#saveBtn').title = 'Save (⌘S)'; $('#printBtn').title = 'Print (⌘P)'; }
 $('#signBtn').onclick = () => $('#sigPop').classList.contains('show') ? closePop() : openPop();
 $('#textBtn').onclick = () => startPlacing({ type: 'text', text: 'Text', edit: true });
 const placeDate = fmt => { const now = Date.now(); startPlacing({ type: 'text', text: formatDate(now, fmt), date: now, fmt }); };
@@ -1439,6 +1524,8 @@ function runCommand(cmd) {
     case 'nextTab': return cycleTab(1);
     case 'prevTab': return cycleTab(-1);
     case 'save': return inEditor && savePdf();
+    case 'saveCopy': return inEditor && savePdf({ copy: true });
+    case 'print': return inEditor && printPdf();
     case 'signature': return inEditor ? openModal(sig => startPlacing({ type: 'image', ...sig })) : openModal(null);
     case 'zoomIn': return inEditor && setScale(state.scale * 1.2);
     case 'zoomOut': return inEditor && setScale(state.scale / 1.2);
@@ -1458,6 +1545,7 @@ document.addEventListener('keydown', e => {
     if ($('#menu').classList.contains('show')) return Tools.closeMenu();
     if ($('#sigPop').classList.contains('show')) return closePop();
     if (state.pending) return stopPlacing();
+    if (Annot.escape()) return;
     if (state.sel) return select(null);
     if (Search.close()) return;
     if (!editing && Tools.escape()) return;
@@ -1466,8 +1554,8 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); return runCommand(e.shiftKey ? 'prevTab' : 'nextTab'); }
   if ((!desk || !isMac) && mod) {                       // on macOS the menu bar handles these
     const k = e.key.toLowerCase();
-    const map = e.shiftKey ? { h: 'home', n: 'signature' }
-      : { o: 'open', s: 'save', w: desk ? 'closeTab' : null, f: 'find', g: 'findNext', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit', ',': 'settings' };
+    const map = e.shiftKey ? { h: 'home', n: 'signature', s: 'saveCopy' }
+      : { o: 'open', s: 'save', p: 'print', w: desk ? 'closeTab' : null, f: 'find', g: 'findNext', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit', ',': 'settings' };
     if (e.shiftKey && k === 'g') { e.preventDefault(); return runCommand('findPrev'); }
     if (k === 'z' && !editing) { e.preventDefault(); return runCommand(e.shiftKey ? 'redo' : 'undo'); }
     if (k === 'y' && !isMac && !editing) { e.preventDefault(); return runCommand('redo'); }
@@ -1498,6 +1586,8 @@ window.addEventListener('drop', async e => {
   const onHome = !$('#home').hidden;
   if (onHome && state.view === 'merge') return Tools.mergeAddBrowserFiles([...e.dataTransfer.files]);
   if (onHome && state.view === 'word2pdf') return Tools.wordFromBrowserFile(e.dataTransfer.files[0]);
+  const images = [...e.dataTransfer.files].filter(f => Extras.IMG_RE.test(f.name));
+  if (images.length && (onHome || state.view === 'img2pdf')) return Extras.addImages(await Promise.all(images.map(async f => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
   const file = [...e.dataTransfer.files].find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   if (!file) { if (e.dataTransfer.files.length) toast('Only PDF files can be opened.', true); return; }
   if (desk?.pathForFile) { const p = desk.pathForFile(file); if (p) return openDocument(await desk.openPath(p)); }
