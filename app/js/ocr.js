@@ -4,19 +4,46 @@
    in visual page points (top-left origin), and are used for text selection, search/redaction, text size
    suggestions, Word export and the invisible text layer written into saved PDFs. */
 const OCR = (() => {
-  const AUTO_LIMIT = 25;                 // scanned pages recognized automatically; more → the user starts it
-  let workerP = null, runId = 0, running = false;
+  const AUTO_LIMIT = 40;                 // scanned pages recognized automatically; more → the user starts it
+  // Pages are recognized in parallel, one Tesseract worker per CPU core we can spare (max 4).
+  const MAX_WORKERS = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
+  const workers = [];                    // promises of ready workers
+  let runId = 0, running = false;
 
-  function getWorker() {
-    if (!workerP) {
+  function getWorker(n) {
+    if (!workers[n]) {
       const base = new URL('vendor/ocr/', location.href).href;
-      workerP = Tesseract.createWorker('ron', 1,   // the Romanian model also reads English very well, and keeps ă â î ș ț
+      workers[n] = Tesseract.createWorker('ron', 1,   // the Romanian model also reads English very well, and keeps ă â î ș ț
         {
         workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang',
         gzip: true, cacheMethod: 'none', workerBlobURL: false,
-      }).catch(e => { workerP = null; throw e; });
+      }).catch(e => { workers[n] = null; throw e; });
     }
-    return workerP;
+    return workers[n];
+  }
+
+  /* ---------- results are remembered per document (by content), so reopening a scan is instant ---------- */
+  const DB = 'everythingpdf-ocr', STORE = 'docs', KEEP = 60;
+  let dbP = null;
+  const db = () => dbP || (dbP = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }).catch(() => null));
+  const tx = async (mode, fn) => { const d = await db(); if (!d) return null; return new Promise(res => { const t = d.transaction(STORE, mode), r = fn(t.objectStore(STORE)); t.oncomplete = () => res(r?.result ?? null); t.onerror = t.onabort = () => res(null); }); };
+  async function docKey(bytes) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return [...h.slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const loadCache = key => tx('readonly', s => s.get(key));
+  async function saveCache(key, pages) {
+    await tx('readwrite', s => s.put({ at: Date.now(), pages }, key));
+    const all = await tx('readonly', s => s.getAllKeys());                 // keep only the most recent documents
+    if (all && all.length > KEEP) {
+      const rows = await Promise.all(all.map(async k => [k, (await tx('readonly', s => s.get(k)))?.at || 0]));
+      rows.sort((a, b) => a[1] - b[1]);
+      for (const [k] of rows.slice(0, rows.length - KEEP)) await tx('readwrite', s => s.delete(k));
+    }
   }
 
   // typical OCR slips: "@" read as "(Q", "(a)", "©"… inside something that is clearly an e-mail address
@@ -32,12 +59,12 @@ const OCR = (() => {
     try { return (await p.page.getOperatorList()).fnArray.some(f => img.has(f)); } catch { return true; }
   }
 
-  async function recognize(p) {
+  async function recognize(p, n = 0) {
     const k = Math.min(4, 2800 / Math.max(p.w, p.h)), vp = p.page.getViewport({ scale: k });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     const g = c.getContext('2d', { alpha: false }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     await p.page.render({ canvasContext: g, viewport: vp }).promise;
-    const w = await getWorker();
+    const w = await getWorker(n);
     const { data } = await w.recognize(c, {}, { text: false, blocks: true });
     c.width = 0;
     const lines = [];
@@ -61,25 +88,39 @@ const OCR = (() => {
 
   /* ---------- run ---------- */
   async function run(indices) {
-    const id = ++runId, doc = state.doc; running = true;
+    const id = ++runId, doc = state.doc, bytes = state.bytes; running = true;
     let done = 0;
+    const stale = () => id !== runId || state.doc !== doc;
     try {
-      chip(`Preparing text recognition…`, { busy: true });
-      for (const i of indices) {
-        if (id !== runId || state.doc !== doc) return;
-        chip(`Recognizing text… ${done + 1}/${indices.length}`, { busy: true, title: 'Scanned pages become text you can select, search and export' });
-        const p = state.pages[i]; if (!p) continue;
-        const res = await recognize(p);
-        if (id !== runId || state.doc !== doc) return;
-        state.ocr.set(i, res);
-        applyToPage(i);
-        done++;
-      }
+      // a scan seen before: reuse its recognized text instead of reading it again
+      const key = await docKey(bytes).catch(() => null), cached = key && (await loadCache(key))?.pages;
+      if (stale()) return;
+      if (cached) for (const i of indices) if (cached[i]) { state.ocr.set(i, cached[i]); applyToPage(i); done++; }
+      // the page on screen first, then the ones around it
+      const here = (parseInt($('#pageIn').value, 10) || 1) - 1;
+      const queue = indices.filter(i => !state.ocr.has(i)).sort((a, b) => Math.abs(a - here) - Math.abs(b - here) || a - b);
+      const total = indices.length;
+      const label = () => chip(`Recognizing text… ${Math.min(done + 1, total)}/${total}`, { busy: true, title: 'Scanned pages become text you can select, search and export' });
+      if (queue.length) { chip('Preparing text recognition…', { busy: true }); getWorker(0); }
+      const lane = async n => {
+        // the first worker loads alone, so the page on screen is ready as soon as possible; the others join right after
+        if (n > 0) { try { await getWorker(0); } catch {} }
+        while (queue.length && !stale()) {
+          const i = queue.shift(), p = state.pages[i]; if (!p) continue;
+          const res = await recognize(p, n);
+          if (stale()) return;
+          state.ocr.set(i, res); applyToPage(i); done++; label();
+        }
+      };
+      if (queue.length) { label(); await Promise.all(Array.from({ length: Math.min(MAX_WORKERS, queue.length) }, (_, n) => lane(n))); }
+      if (stale()) return;
+      if (key) saveCache(key, Object.fromEntries([...state.ocr].filter(([i]) => indices.includes(i)))).catch(() => {});
       const words = [...state.ocr.values()].reduce((a, r) => a + r.lines.reduce((b, l) => b + l.words.length, 0), 0);
       chip(words ? `Text recognized · ${indices.length} ${indices.length === 1 ? 'page' : 'pages'}` : 'No text found on the scanned pages', { title: 'You can select, copy and search the text; it’s also saved in the PDF.' });
       setTimeout(() => { if (id === runId) chip(null); }, 6000);
       if (typeof Tools !== 'undefined') Tools.afterReload();
       if (typeof Nav !== 'undefined') Nav.refresh();
+      if (typeof Search !== 'undefined') Search.refresh();
     } catch (e) {
       console.error(e);
       if (id === runId) chip('Text recognition failed — try again', { action: () => start(true) });

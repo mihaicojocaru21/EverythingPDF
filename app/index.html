@@ -66,6 +66,7 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6"/></symbol>
   <symbol id="i-fill" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 10h4M7 14h7"/><path d="M15.5 9.5l1.5 1.5 2.5-3"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
   <symbol id="i-extract" viewBox="0 0 24 24"><path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h5"/></symbol>
 </svg>
 
@@ -128,6 +129,14 @@
       <button class="iconbtn" id="zoomFit" title="Fit to width"><svg class="i"><use href="#i-fit"/></svg></button>
     </div>
     <div class="work">
+      <div class="findbar" id="findbar" hidden role="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="findIn" type="text" placeholder="Find in document" autocomplete="off" spellcheck="false" aria-label="Find in document">
+        <span class="fcount" id="findCount"></span>
+        <button class="iconbtn" id="findPrev" title="Previous match (Shift+Enter)"><svg class="i"><use href="#i-up"/></svg></button>
+        <button class="iconbtn" id="findNext" title="Next match (Enter)"><svg class="i"><use href="#i-down"/></svg></button>
+        <button class="iconbtn" id="findClose" title="Close (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
       <div id="viewer" tabindex="-1"><div id="pages"></div></div>
       <div id="organizer" hidden></div>
       <aside id="panel" hidden>
@@ -189,6 +198,8 @@
 <script src="js/app.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/fill.js"></script>
+<script src="js/search.js"></script>
+<script src="js/updates.js"></script>
 <script src="js/tools.js"></script>
 </body>
 </html>

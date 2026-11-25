@@ -220,16 +220,14 @@ const Fill = (() => {
   // On a flat PDF: "Label:" followed by nothing, underscores or dots → where the answer goes.
   // Character positions inside a text run: real glyph widths (measured with a similar font and scaled to the
   // run's width), since dots and underscores are much narrower or wider than letters.
-  const mctx = document.createElement('canvas').getContext('2d');
   function blanksOnLine(line) {
     const chars = [];                       // every character with its x position
     let prevEnd = null;
-    mctx.font = '100px Helvetica, Arial, sans-serif';
     for (const it of line.items) {
       if (prevEnd !== null && it.x - prevEnd > it.size * 0.2) chars.push({ ch: ' ', x: prevEnd, x1: it.x });
-      const ws = [...it.str].map(ch => mctx.measureText(ch).width), total = ws.reduce((a, b) => a + b, 0) || 1, k = it.w / total;
+      const ws = charWidths(it);
       let x = it.x;
-      [...it.str].forEach((ch, c) => { const w = ws[c] * k; chars.push({ ch, x, x1: x + w }); x += w; });
+      [...it.str].forEach((ch, c) => { chars.push({ ch, x, x1: x + ws[c] }); x += ws[c]; });
       prevEnd = it.x + it.w;
     }
     const text = chars.map(c => c.ch).join(''), out = [];

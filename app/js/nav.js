@@ -146,7 +146,7 @@ const Nav = (() => {
     const pg = state.pages[i]; let items = OCR.searchItems(i);
     if (!items) {
       const tc = await pg.page.getTextContent();
-      items = tc.items.filter(t => t.str && t.str.trim()).map(t => { const m = pdfjsLib.Util.transform(pg.base.transform, t.transform); return { str: t.str, x: m[4], y: m[5], w: t.width, size: Math.hypot(m[2], m[3]) }; });
+      items = tc.items.filter(t => t.str && t.str.trim()).map(t => { const m = pdfjsLib.Util.transform(pg.base.transform, t.transform); return { str: t.str, x: m[4], y: m[5], w: t.width, size: Math.hypot(m[2], m[3]), ff: tc.styles[t.fontName]?.fontFamily }; });
     }
     items = items.filter(t => t.size > 0).sort((a, b) => a.y - b.y || a.x - b.x);
     const lines = [];

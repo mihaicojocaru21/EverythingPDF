@@ -1,0 +1,26 @@
+// Publishes the current version for colleagues: builds the Windows installer (and the Mac DMG) and uploads them
+// to a GitHub release of the public releases-only repository, which the installed apps check for updates.
+//   npm run release -- "What changed in this version"
+// Needs: the version in package.json bumped first, and the GitHub CLI signed in (gh auth login).
+const { execFileSync } = require('child_process');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const pkg = require(path.join(root, 'package.json'));
+const repo = pkg.build.publish?.[0];
+if (!repo) throw new Error('package.json build.publish is missing');
+
+let token = process.env.GH_TOKEN;
+if (!token) {
+  try { token = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim(); }
+  catch { console.error('Sign in to GitHub first: gh auth login'); process.exit(1); }
+}
+const notes = process.argv.slice(2).filter(a => !a.startsWith('--')).join(' ').trim() || `EverythingPDF ${pkg.version}`;
+const onlyWin = process.argv.includes('--win-only');
+
+console.log(`Publishing EverythingPDF ${pkg.version} to github.com/${repo.owner}/${repo.repo} …`);
+const run = args => execFileSync('npx', ['electron-builder', ...args, '--publish', 'always', `-c.releaseInfo.releaseNotes=${notes}`],
+  { cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
+run(['--win', 'nsis', '--x64']);
+if (!onlyWin) run(['--mac', 'dmg']);
+console.log(`\nDone. Colleagues on older versions will see "EverythingPDF ${pkg.version} is available" within a few hours (or at the next start).`);
+console.log(`Release page: https://github.com/${repo.owner}/${repo.repo}/releases/tag/v${pkg.version}`);

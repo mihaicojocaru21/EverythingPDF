@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "description": "Semnează documente PDF local, fără internet",
   "main": "main.js",
@@ -16,7 +16,8 @@
     "dist:win": "electron-builder --win",
     "dist:win-zip": "electron-builder --win zip --x64 --arm64 '-c.win.artifactName=EverythingPDF-${version}-Windows-${arch}-portable.${ext}'",
     "dist": "electron-builder --mac --win",
-    "app:install": "node scripts/install-mac.js"
+    "app:install": "node scripts/install-mac.js",
+    "release": "node scripts/release.js"
   },
   "devDependencies": {
     "@expo-google-fonts/roboto": "^0.2.3",
@@ -60,8 +61,8 @@
     "fileAssociations": [
       {
         "ext": "pdf",
-        "name": "Document PDF",
-        "description": "Document PDF",
+        "name": "PDF Document",
+        "description": "PDF Document",
         "role": "Viewer",
         "rank": "Default",
         "mimeType": "application/pdf"
@@ -91,8 +92,7 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "arm64"
+            "x64"
           ]
         }
       ],
@@ -106,12 +106,26 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "EverythingPDF",
-      "language": "1048",
+      "language": "1033",
       "installerLanguages": [
-        "ro_RO"
+        "en_US"
       ],
-      "multiLanguageInstaller": false
-    }
+      "multiLanguageInstaller": false,
+      "uninstallDisplayName": "EverythingPDF",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mihaicojocaru21",
+        "repo": "EverythingPDF-releases",
+        "releaseType": "release"
+      }
+    ]
   },
   "dependencies": {
     "@fontsource/arizonia": "^5.3.0",
@@ -128,6 +142,7 @@
     "@fontsource/petit-formal-script": "^5.3.0",
     "@fontsource/qwigley": "^5.3.0",
     "@fontsource/the-nautigal": "^5.3.0",
-    "@fontsource/zeyada": "^5.3.0"
+    "@fontsource/zeyada": "^5.3.0",
+    "electron-updater": "^6.8.11"
   }
 }

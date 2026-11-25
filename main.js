@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, net } = require('electron');
 const fs = require('fs/promises');
 const fss = require('fs');
 const path = require('path');
@@ -337,6 +337,10 @@ function buildMenu() {
       { type: 'separator' },
       { role: 'cut', label: 'Cut' }, { role: 'copy', label: 'Copy' }, { role: 'paste', label: 'Paste' },
       { role: 'selectAll', label: 'Select All' },
+      { type: 'separator' },
+      { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: send('find') },
+      { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: send('findNext') },
+      { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: send('findPrev') },
     ] },
     { label: 'View', submenu: [
       { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: send('zoomIn') },
@@ -350,9 +354,69 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }, { role: 'reload' }]),
     ] },
     { role: 'windowMenu', label: 'Window' },
+    { role: 'help', label: 'Help', submenu: [
+      { label: 'Check for Updates…', click: () => checkForUpdates(true) },
+      ...(isMac ? [] : [{ type: 'separator' }, { role: 'about', label: `About ${APP_NAME}`, click: () => dialog.showMessageBox(win, { title: APP_NAME, message: `${APP_NAME} ${app.getVersion()}`, detail: 'Sign and edit PDFs on your computer, offline.' }) }]),
+    ] },
   ];
+  if (isMac) template[0].submenu.splice(1, 0, { label: 'Check for Updates…', click: () => checkForUpdates(true) });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+/* ---------------- updates ----------------
+   New versions are published as GitHub releases of a public, releases-only repository (the source stays private).
+   The app checks it at start and every few hours. On Windows (installed with the Setup.exe) the update is
+   downloaded and installed by electron-updater; on macOS the app can only point to the download, because
+   installing in place needs a paid Apple signing certificate. */
+const UPDATE_REPO = 'mihaicojocaru21/EverythingPDF-releases';
+const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases/latest`;
+const newer = (a, b) => {
+  const x = String(a).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0), y = String(b).split(/[.-]/).map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+};
+let updateInfo = null, updater = null;
+const sendUpdate = s => { if (win && rendererReady) win.webContents.send('update-status', s); };
+// a Windows install made by the Setup.exe can update itself (the portable zip and macOS cannot)
+const canSelfInstall = () => process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR
+  && fss.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+async function checkForUpdates(manual = false) {
+  if (manual) showWindow();
+  try {
+    // EPDF_UPDATE_API replaces the GitHub address in tests only
+    const r = await net.fetch(process.env.EPDF_UPDATE_API || `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'EverythingPDF-updater' } });
+    if (r.status === 404) { if (manual) sendUpdate({ state: 'none', version: app.getVersion() }); return; }
+    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    const j = await r.json(), version = String(j.tag_name || '').replace(/^v/, '');
+    if (!version || !newer(version, app.getVersion())) { if (manual) sendUpdate({ state: 'none', version: app.getVersion() }); return; }
+    updateInfo = { version, notes: String(j.body || '').trim().slice(0, 600), url: j.html_url || RELEASES_URL };
+    sendUpdate({ state: 'available', ...updateInfo, canInstall: canSelfInstall(), manual });
+  } catch (e) {
+    if (manual) sendUpdate({ state: 'error', message: net.isOnline() ? (e.message || String(e)) : 'You appear to be offline.' });
+  }
+}
+function getUpdater() {
+  if (updater) return updater;
+  updater = require('electron-updater').autoUpdater;
+  updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('download-progress', p => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  updater.on('update-downloaded', () => sendUpdate({ state: 'ready', version: updateInfo?.version }));
+  updater.on('error', e => sendUpdate({ state: 'error', message: e?.message || String(e) }));
+  return updater;
+}
+ipcMain.handle('update-check', () => checkForUpdates(true));
+ipcMain.handle('app-version', () => app.getVersion());
+ipcMain.handle('update-install', async () => {
+  if (!canSelfInstall()) { shell.openExternal(updateInfo?.url || RELEASES_URL); return false; }
+  const u = getUpdater();
+  sendUpdate({ state: 'downloading', percent: 0 });
+  await u.checkForUpdates();
+  await u.downloadUpdate();
+  return true;
+});
+ipcMain.on('update-restart', () => { allowClose = false; getUpdater().quitAndInstall(true, true); });
+ipcMain.on('update-open', () => shell.openExternal(updateInfo?.url || RELEASES_URL));
 
 app.whenReady().then(() => {
   loadRecents();
@@ -360,5 +424,9 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   app.on('activate', () => showWindow());
+  if (app.isPackaged || process.env.EPDF_UPDATE_TEST) {
+    setTimeout(() => checkForUpdates(false), 8000);
+    setInterval(() => checkForUpdates(false), 6 * 3600 * 1000);
+  }
 });
 app.on('window-all-closed', () => { if (!isMac) app.quit(); });

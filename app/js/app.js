@@ -20,6 +20,15 @@ const FONTS = [
   { f: 'La Belle Aurore', cedilla: true }, { f: 'Zeyada', cedilla: true }, { f: 'Marck Script', cedilla: true }, { f: 'Kaushan Script' },
 ];
 // a few fonts only have ş/ţ (cedilla), which look the same as ș/ț at signature size
+// Width of each character in a text run, using a font of the same kind (serif / sans / mono) as the PDF's,
+// scaled so the run keeps its real width. Used to place search highlights and auto-fill text precisely.
+const MEASURE_FONTS = { serif: '"Times New Roman", Times, serif', monospace: '"Courier New", Courier, monospace' };
+const measureCtx = document.createElement('canvas').getContext('2d');
+function charWidths(it) {
+  measureCtx.font = '100px ' + (MEASURE_FONTS[it.ff] || 'Helvetica, Arial, sans-serif');
+  const s = [...it.str], ws = s.map(ch => measureCtx.measureText(ch).width), total = ws.reduce((a, b) => a + b, 0) || 1, k = it.w / total;
+  return ws.map(w => w * k);
+}
 const fixText = (t, font) => FONTS.find(x => x.f === font)?.cedilla ? t.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ') : t;
 const store = {
   get(k, d) { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -312,7 +321,7 @@ function stashActive() {
 function leaveDocument() {             // hide the current document (it stays open in its tab)
   stopPlacing(); closePop();
   if (typeof Tools !== 'undefined') Tools.closeAll();
-  OCR.reset(); Nav.reset(); Fill.closeSuggest();
+  OCR.reset(); Nav.reset(); Fill.closeSuggest(); Search.reset();
   stashActive();
   teardownPages();
   state.previewBytes = null; state.mode = null; state.crop = null;
@@ -333,6 +342,7 @@ async function activateTab(t, fresh = false) {
   renderItems();
   OCR.start();
   Nav.start();
+  Search.refresh();
 }
 function renderTabs() {
   const bar = $('#tabs'); bar.innerHTML = '';
@@ -437,6 +447,7 @@ async function reloadView() {
   if (typeof Tools !== 'undefined') Tools.afterReload();
   OCR.start();
   Nav.start();
+  Search.refresh();
 }
 function captureAnchor() {
   if (!state.pages.length) return null;
@@ -1400,6 +1411,9 @@ function runCommand(cmd) {
     case 'zoomIn': return inEditor && setScale(state.scale * 1.2);
     case 'zoomOut': return inEditor && setScale(state.scale / 1.2);
     case 'zoomFit': return inEditor && setScale(fitScale(false));
+    case 'find': return Search.open();
+    case 'findNext': return inEditor && Search.next();
+    case 'findPrev': return inEditor && Search.prev();
     case 'undo': return editing ? document.execCommand('undo') : undo();
     case 'redo': return editing ? document.execCommand('redo') : redo();
   }
@@ -1413,13 +1427,16 @@ document.addEventListener('keydown', e => {
     if ($('#sigPop').classList.contains('show')) return closePop();
     if (state.pending) return stopPlacing();
     if (state.sel) return select(null);
+    if (Search.close()) return;
     if (!editing && Tools.escape()) return;
   }
+  if (e.key === 'F3') { e.preventDefault(); return runCommand(e.shiftKey ? 'findPrev' : 'findNext'); }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); return runCommand(e.shiftKey ? 'prevTab' : 'nextTab'); }
   if ((!desk || !isMac) && mod) {                       // on macOS the menu bar handles these
     const k = e.key.toLowerCase();
     const map = e.shiftKey ? { h: 'home', n: 'signature' }
-      : { o: 'open', s: 'save', w: desk ? 'closeTab' : null, '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit' };
+      : { o: 'open', s: 'save', w: desk ? 'closeTab' : null, f: 'find', g: 'findNext', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit' };
+    if (e.shiftKey && k === 'g') { e.preventDefault(); return runCommand('findPrev'); }
     if (k === 'z' && !editing) { e.preventDefault(); return runCommand(e.shiftKey ? 'redo' : 'undo'); }
     if (k === 'y' && !isMac && !editing) { e.preventDefault(); return runCommand('redo'); }
     if (map[k]) { e.preventDefault(); return runCommand(map[k]); }

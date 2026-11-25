@@ -30,7 +30,7 @@ npm start          # pornește aplicația
 npm run app:install    # construiește versiunea universală și o instalează în Aplicații (înlocuiește versiunea veche)
 npm run dist:mac       # release/EverythingPDF-<versiune>-Mac.dmg (universal: Apple Silicon + Intel)
 npm run dist:win-zip   # release/…-Windows-x64-portable.zip și -arm64-portable.zip
-npm run dist:win       # installer .exe (NSIS) — pe Mac cu Apple Silicon necesită Rosetta
+npm run dist:win       # installer .exe (NSIS), merge și pe Mac cu Apple Silicon
 ```
 
 Aplicațiile nu sunt semnate cu certificat de dezvoltator: la prima pornire, pe Mac: click dreapta → Deschide; pe Windows: „Mai multe informații → Rulează oricum”.
