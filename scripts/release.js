@@ -1,5 +1,6 @@
-// Publishes the current version for colleagues: builds the Windows installer (and the Mac DMG) and uploads them
-// to a GitHub release of the public releases-only repository, which the installed apps check for updates.
+// Publishes the current version for colleagues: builds the Windows installer and the Mac DMG + zip, uploads them as a
+// draft GitHub release of the public releases-only repository, publishes it once every file is there, then removes
+// older releases and the local build folder. Installed apps check that repository for updates.
 //   npm run release -- "What changed in this version"
 // Needs: the version in package.json bumped first, and the GitHub CLI signed in (gh auth login).
 const { execFileSync } = require('child_process');
@@ -29,5 +30,10 @@ const need = ['latest.yml', ...(onlyWin ? [] : ['latest-mac.yml']), `EverythingP
 const missing = need.filter(n => !assets.includes(n));
 if (missing.length) { console.error(`Not published: these files are missing from the draft: ${missing.join(', ')}`); process.exit(1); }
 execFileSync('gh', ['release', 'edit', tag, '--repo', `${repo.owner}/${repo.repo}`, '--draft=false', '--latest'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
+// Only the latest version is kept: older releases (and their tags) are removed from GitHub, and the local build folder is deleted.
+const gh = args => execFileSync('gh', args, { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } });
+const older = JSON.parse(gh(['release', 'list', '--repo', `${repo.owner}/${repo.repo}`, '--limit', '100', '--json', 'tagName'])).map(r => r.tagName).filter(t => t !== tag);
+for (const t of older) { gh(['release', 'delete', t, '--repo', `${repo.owner}/${repo.repo}`, '--yes', '--cleanup-tag']); console.log(`Removed old release ${t}`); }
+require('fs').rmSync(path.join(root, pkg.build.directories?.output || 'release'), { recursive: true, force: true });
 console.log(`\nDone. Colleagues on older versions will see "EverythingPDF ${pkg.version} is available" within a few hours (or at the next start).`);
 console.log(`Release page: https://github.com/${repo.owner}/${repo.repo}/releases/tag/v${pkg.version}`);
