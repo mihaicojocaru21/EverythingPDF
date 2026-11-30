@@ -320,6 +320,31 @@ ipcMain.handle('html-to-pdf', async (_e, html) => {         // built-in renderer
   } finally { w.destroy(); fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 });
 
+/* ---------------- printing: the app's own Print window sends finished page images here ---------------- */
+ipcMain.handle('printers', async () => {
+  try { return (await win.webContents.getPrintersAsync()).map(p => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault })); }
+  catch { return []; }
+});
+// pages: [Uint8Array JPEG], o: { deviceName, copies, color, landscape }
+ipcMain.handle('print-pages', async (_e, pages, o = {}) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'everythingpdf-print-'));
+  const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  try {
+    for (let i = 0; i < pages.length; i++) await fs.writeFile(path.join(dir, `p${i + 1}.jpg`), Buffer.from(pages[i]));
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page{margin:0}html,body{margin:0;padding:0;background:#fff}
+      .p{width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;break-after:page;page-break-after:always;overflow:hidden}
+      .p:last-child{break-after:auto;page-break-after:auto} img{max-width:100%;max-height:100%;display:block}</style></head>
+      <body>${pages.map((_, i) => `<div class="p"><img src="p${i + 1}.jpg"></div>`).join('')}</body></html>`;
+    await fs.writeFile(path.join(dir, 'print.html'), html, 'utf8');
+    await w.loadFile(path.join(dir, 'print.html'));
+    return await new Promise(res => w.webContents.print({
+      silent: true, printBackground: true, deviceName: o.deviceName || undefined, copies: clampN(o.copies, 1, 99),
+      color: o.color !== false, landscape: !!o.landscape, margins: { marginType: 'none' },
+    }, (ok, reason) => res(ok ? { ok: true } : { ok: false, reason: reason || 'failed' })));
+  } finally { w.destroy(); fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+});
+const clampN = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v) || a));
+
 /* ---------------- menu ---------------- */
 function buildMenu() {
   const send = cmd => () => win && win.webContents.send('menu', cmd);

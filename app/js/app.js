@@ -333,6 +333,7 @@ function leaveDocument() {             // hide the current document (it stays op
 }
 async function activateTab(t, fresh = false) {
   if (t === activeTab && !onHome()) return;
+  const prev = !onHome() ? activeTab : null;           // a side-by-side document taking over: the old one moves to its place
   if (activeTab && !onHome()) leaveDocument();
   activeTab = t;
   for (const k of TAB_FIELDS) state[k] = t[k];
@@ -348,6 +349,7 @@ async function activateTab(t, fresh = false) {
   OCR.start();
   Nav.start();
   Search.refresh();
+  if (Split.isSplit(t)) Split.swapped(t, prev);
 }
 function renderTabs() {
   const bar = $('#tabs'); bar.innerHTML = '';
@@ -365,6 +367,7 @@ function renderTabs() {
     el.append(name, dot, x);
     el.onclick = () => activateTab(t);
     el.onauxclick = e => { if (e.button === 1) closeTab(t); };
+    if (typeof Split !== 'undefined') { Split.dragTab(el, t); if (Split.isSplit(t)) { el.classList.add('insplit'); el.title += ' — shown side by side'; } }
     bar.append(el);
   }
   bar.querySelector('.dtab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -372,6 +375,7 @@ function renderTabs() {
 async function closeTab(t) {
   if (!t) return;
   if (tabDirty(t) && !(await confirmDiscard([t]))) return;
+  Split.close(t);
   const idx = tabs.indexOf(t), wasActive = t === activeTab, visible = wasActive && !onHome();
   if (wasActive) {
     if (visible) leaveDocument(); else stashActive();
@@ -600,6 +604,21 @@ function goToPage(n) {
   const p = state.pages[clamp(n, 1, state.pages.length) - 1]; if (!p) return;
   viewer.scrollTo({ top: p.el.offsetTop - 16, behavior: 'smooth' });
 }
+function overPdfText(page, x, y) {
+  for (const sp of page.querySelectorAll('.textLayer span')) {
+    if (!sp.textContent.trim()) continue;
+    const r = sp.getBoundingClientRect();
+    if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return true;
+  }
+  return false;
+}
+function selectWordAt(x, y) {
+  const r = document.caretRangeFromPoint?.(x, y); if (!r || !r.startContainer.parentElement?.closest('.textLayer')) return;
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  sel.modify('move', 'backward', 'word'); sel.modify('extend', 'forward', 'word');
+  // keep trailing spaces out of the selection
+  const t = String(sel); if (/\s$/.test(t) && sel.focusOffset > 0) sel.extend(sel.focusNode, sel.focusOffset - (t.length - t.trimEnd().length));
+}
 // what was selected or being typed when the click began: such a click only deselects (or finishes typing)
 let downAt = null, downHad = false;
 viewer.addEventListener('pointerdown', e => {
@@ -615,6 +634,8 @@ viewer.addEventListener('click', e => {
   if (!page || had || e.detail > 1 || Annot.active() || state.mode || state.encrypted || !downAt || store.get('clickToText', true) === false) return;
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || String(getSelection()).trim()) return;
   if (e.target.closest('a, .ffield, input, select, textarea, button')) return;
+  // a click on the document's own words selects that word (Highlight / Copy appear); new text only goes on empty spots
+  if (overPdfText(page, e.clientX, e.clientY)) { selectWordAt(e.clientX, e.clientY); return; }
   const pageIdx = +page.dataset.i, pg = state.pages[pageIdx], r = page.getBoundingClientRect();
   const px = (e.clientX - r.left) / state.scale, py = (e.clientY - r.top) / state.scale;
   const fs = suggestFontSize(pageIdx, py), before = snap();
@@ -1406,7 +1427,9 @@ async function savePdf(opts = {}) {
 }
 
 // Print: the document as it will be saved (with signatures, text and drawings), through the system print dialog.
-async function printPdf() {
+// ⌘P / the printer button: the app's Print window with a preview (print.js); printSystem is the OS dialog.
+function printPdf() { return PrintUI.open(); }
+async function printSystem() {
   if (!state.doc) return;
   const ed = document.activeElement; if (ed?.isContentEditable) { ed.blur(); await nextFrame(); }
   busy('Preparing to print…', 0);
@@ -1439,6 +1462,8 @@ async function printPdf() {
   } catch (e) { console.error(e); toast('Couldn’t print: ' + (e.message || e), true); frame?.remove(); }
   finally { idle(); doc?.destroy(); }
 }
+
+printPdf.system = printSystem;
 
 // Unsaved work when closing a document or the window: Save / Don't Save / Cancel.
 async function confirmDiscard(list) {
@@ -1581,11 +1606,12 @@ document.addEventListener('keydown', e => {
 
 // drag & drop a PDF anywhere
 let dragDepth = 0;
-window.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) document.body.classList.add('dragging'); });
+window.addEventListener('dragenter', e => { e.preventDefault(); if (Split.isTabDrag(e)) return; if (++dragDepth === 1) document.body.classList.add('dragging'); });
 window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('dragleave', e => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragleave', e => { e.preventDefault(); if (Split.isTabDrag(e)) return; if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
 window.addEventListener('drop', async e => {
-  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  e.preventDefault();
+  if (Split.isTabDrag(e)) return; dragDepth = 0; document.body.classList.remove('dragging');
   const onHome = !$('#home').hidden;
   if (onHome && state.view === 'merge') return Tools.mergeAddBrowserFiles([...e.dataTransfer.files]);
   if (onHome && state.view === 'word2pdf') return Tools.wordFromBrowserFile(e.dataTransfer.files[0]);

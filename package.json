@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "private": true,
   "description": "Semnează documente PDF local, fără internet",
   "main": "main.js",

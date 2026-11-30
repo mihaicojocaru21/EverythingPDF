@@ -60,16 +60,37 @@ const Settings = (() => {
     const unit = document.createElement('span'); unit.textContent = 'pt'; custom.append(num, unit);
     const isPreset = v => SIG_SIZES.some(x => x[0] === v);
     let mode = isPreset(sigW()) ? sigW() : 'custom';
-    const paint = () => { sizeSeg.querySelectorAll('button').forEach(x => x.classList.toggle('on', String(x.dataset.v) === String(mode))); custom.hidden = mode !== 'custom'; };
+    let paint = () => { sizeSeg.querySelectorAll('button').forEach(x => x.classList.toggle('on', String(x.dataset.v) === String(mode))); custom.hidden = mode !== 'custom'; };
     for (const [v, l] of [...SIG_SIZES, ['custom', 'Custom']]) {
       const b = document.createElement('button'); b.textContent = l; b.dataset.v = v;
       b.onclick = () => { mode = v; if (v !== 'custom') { store.set('sigSize', v); num.value = v; } else { num.focus(); num.select(); } paint(); };
       sizeSeg.append(b);
     }
-    num.oninput = () => { const v = Math.round(+num.value); if (v >= 30 && v <= 300) store.set('sigSize', v); };
-    num.onblur = () => { num.value = clamp(Math.round(+num.value) || sigW(), 30, 300); store.set('sigSize', +num.value); };
-    ss.append(sizeSeg, custom); paint();
+    num.oninput = () => { const v = Math.round(+num.value); if (v >= 30 && v <= 300) { store.set('sigSize', v); preview(); } };
+    num.onblur = () => { num.value = clamp(Math.round(+num.value) || sigW(), 30, 300); store.set('sigSize', +num.value); preview(); };
+    ss.append(sizeSeg, custom);
     edit.append(row('Signature size', 'Width when you place it: Small 72 pt, Medium 96, Large 120, or your own (30–300). Each one can still be resized by its corner.', ss));
+    // a live example: the bottom of a Letter page with ordinary 10 pt text, and your signature at the chosen size
+    const PAGE_W = 612, VIEW_H = 230;
+    const ex = document.createElement('div'); ex.className = 'sigex';
+    const pg = document.createElement('div'); pg.className = 'sigexpage';
+    const cap = document.createElement('div'); cap.className = 'sigexcap';
+    const lib = loadLib(), sig = lib[0];
+    const mark = sig ? Object.assign(new Image(), { src: sig.src, alt: 'Your signature' }) : Object.assign(document.createElement('span'), { textContent: (store.get('name', '') || Fill.values().name || 'Your Name'), className: 'sigexname' });
+    mark.classList.add('sigexsig');
+    pg.innerHTML = `<div class="sigexpar"><i style="width:92%"></i><i style="width:96%"></i><i style="width:88%"></i><i style="width:94%"></i><i style="width:60%"></i></div>
+      <div class="sigexline"><span>Carrier signature:</span><b></b><span>Date:</span><b class="short"></b></div>`;
+    pg.append(mark); ex.append(pg, cap); edit.append(ex);
+    function preview() {
+      const k = pg.clientWidth / PAGE_W || 0.6, w = sigW();
+      pg.style.height = VIEW_H * k + 'px'; pg.style.setProperty('--k', k);
+      const sx = 168, base = VIEW_H - 46;                          // the signature line, in points
+      if (sig) { mark.style.width = w * k + 'px'; mark.style.left = sx * k + 'px'; mark.style.top = (base - w / sig.ratio * 0.8) * k + 'px'; }
+      else { mark.style.fontSize = w * 0.26 * k + 'px'; mark.style.left = sx * k + 'px'; mark.style.top = (base - w * 0.3) * k + 'px'; }
+      cap.textContent = `Example on a Letter page · your signature ${w} pt wide (${(w / 72).toFixed(2)} in / ${(w / 72 * 2.54).toFixed(1)} cm)` + (sig ? '' : ' · add a signature to see your own');
+    }
+    const paint0 = paint; paint = () => { paint0(); preview(); };
+    requestAnimationFrame(paint); addEventListener('resize', preview);
     const df = document.createElement('select'); df.className = 'input setselect';
     for (const f of DATE_FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.f(new Date()); df.append(o); }
     df.value = dateFormat(); df.onchange = () => store.set('dateFormat', df.value);
