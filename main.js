@@ -392,6 +392,19 @@ const newer = (a, b) => {
 };
 let updateInfo = null, updater = null;
 let dl = null;            // the download in progress: { cancelled, abort() }
+// What the user sees when an update fails: one short sentence, never a raw HTTP dump or stack (that goes to the log).
+function friendlyError(e) {
+  const m = String(e?.message || e || '');
+  console.error('[update]', m);
+  if (!net.isOnline() || /ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_NETWORK/i.test(m)) return 'Couldn’t reach the update server. Check your internet connection and try again.';
+  if (/\b404\b|latest(-mac)?\.yml|Cannot find/i.test(m)) return 'The update isn’t fully uploaded yet. Try again in a few minutes.';
+  if (/sha512|checksum|damaged/i.test(m)) return 'The downloaded update was damaged. Please try again.';
+  if (/EACCES|EPERM|elevat|UAC|canceled by the user|cancelled by the user|access is denied/i.test(m)) return 'The update needs permission to install. Try again and choose Yes when Windows asks.';
+  if (/no data for 45 seconds/.test(m)) return m;
+  if (/\b(403|429)\b|rate limit/i.test(m)) return 'GitHub is busy right now. Try again in a few minutes.';
+  const first = m.split('\n')[0].replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  return first.length > 0 && first.length <= 120 ? first : 'Something went wrong. Please try again later.';
+}
 const sendUpdate = s => { if (win && rendererReady) win.webContents.send('update-status', s); };
 // macOS: the .app bundle this copy runs from, and whether we may replace it
 // (not from the DMG, not from a quarantine "translocation" copy, and the folder must be writable by the user)
@@ -492,7 +505,7 @@ async function checkForUpdates(manual = false) {
       macZip: zip ? { zip, yml: asset(/^latest-mac\.yml$/i) } : null };
     sendUpdate({ state: 'available', ...updateInfo, canInstall: canSelfInstall(), manual });
   } catch (e) {
-    if (manual) sendUpdate({ state: 'error', message: net.isOnline() ? (e.message || String(e)) : 'You appear to be offline.' });
+    if (manual) sendUpdate({ state: 'error', message: friendlyError(e) });
   }
 }
 function getUpdater() {
@@ -502,7 +515,7 @@ function getUpdater() {
   updater.autoInstallOnAppQuit = true;
   updater.on('download-progress', p => { if (!dl?.cancelled) sendUpdate({ state: 'downloading', percent: Math.floor(p.percent || 0), got: p.transferred, total: p.total }); });
   updater.on('update-downloaded', () => { if (!dl?.cancelled) sendUpdate({ state: 'ready', version: updateInfo?.version }); });
-  updater.on('error', e => { if (!dl?.cancelled) sendUpdate({ state: 'error', message: e?.message || String(e) }); });
+  updater.on('error', e => { if (!dl?.cancelled) sendUpdate({ state: 'error', message: friendlyError(e) }); });
   return updater;
 }
 ipcMain.handle('update-check', () => checkForUpdates(true));
@@ -527,7 +540,7 @@ ipcMain.handle('update-install', async () => {
   } catch (e) {
     if (process.platform === 'darwin') fs.rm(path.join(path.dirname(macBundle()), '.EverythingPDF-update'), { recursive: true, force: true }).catch(() => {});
     if (me.cancelled) sendUpdate({ state: 'cancelled', ...updateInfo, canInstall: canSelfInstall() });
-    else sendUpdate({ state: 'error', message: e.message || String(e) });
+    else sendUpdate({ state: 'error', message: friendlyError(e) });
   } finally { if (dl === me) dl = null; }
   return true;
 });

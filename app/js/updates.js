@@ -41,7 +41,7 @@ const Updates = (() => {
       // release notes: the first few bullet points, without Markdown headings or symbols
       const points = (s.notes || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => l.replace(/^[-*•]\s*/, '').replace(/[*_`>]/g, ''));
       p.textContent = points.length ? points.slice(0, 3).join(' · ').slice(0, 220) : `You have ${ver.textContent.toLowerCase()}.`;
-      if (s.canInstall) b('Install Update', async () => { try { await U.install(); } catch (e) { toast('The update couldn’t be downloaded: ' + (e.message || e), true); } }, true);
+      if (s.canInstall) b('Install Update', async () => { try { await U.install(); } catch { toast('The update couldn’t be installed. Please try again later.', true); } }, true);
       else b('Download', () => U.open(), true);
       b('Later', () => { dismissed = s.version; close(); });
     } else if (s.state === 'downloading') {
@@ -70,7 +70,7 @@ const Updates = (() => {
     last = s;
     if (s.state === 'none') { close(); toast(`You’re up to date — EverythingPDF ${s.version} is the latest version.`); return; }
     if (s.state === 'cancelled') { close(); toast('Update cancelled. You can install it any time from “Check for updates”.'); return; }
-    if (s.state === 'error') { const was = card?.dataset.state === 'downloading'; if (was) close(); toast((was ? 'The update couldn’t be downloaded: ' : 'Couldn’t check for updates: ') + s.message, true); return; }
+    if (s.state === 'error') { const was = card?.dataset.state === 'downloading'; if (was) close(); toast((was ? 'The update couldn’t be installed. ' : 'Couldn’t check for updates. ') + String(s.message || '').slice(0, 160), true); return; }
     if (s.state === 'available' && dismissed === s.version && !s.manual) return;
     show(s);
   });

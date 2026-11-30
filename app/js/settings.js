@@ -52,6 +52,24 @@ const Settings = (() => {
 
     const edit = section('Editing');
     edit.append(row('Click on a page to add text', 'A single click on an open document starts a text box there. Press Enter to apply it.', toggle('clickToText', true)));
+    // Small / Medium / Large, or Custom: any width in points
+    const ss = document.createElement('div'); ss.className = 'setinline';
+    const sizeSeg = document.createElement('div'); sizeSeg.className = 'seg sizeseg';
+    const custom = document.createElement('label'); custom.className = 'sizein';
+    const num = document.createElement('input'); num.type = 'number'; num.className = 'input'; num.min = 30; num.max = 300; num.step = 2; num.value = sigW();
+    const unit = document.createElement('span'); unit.textContent = 'pt'; custom.append(num, unit);
+    const isPreset = v => SIG_SIZES.some(x => x[0] === v);
+    let mode = isPreset(sigW()) ? sigW() : 'custom';
+    const paint = () => { sizeSeg.querySelectorAll('button').forEach(x => x.classList.toggle('on', String(x.dataset.v) === String(mode))); custom.hidden = mode !== 'custom'; };
+    for (const [v, l] of [...SIG_SIZES, ['custom', 'Custom']]) {
+      const b = document.createElement('button'); b.textContent = l; b.dataset.v = v;
+      b.onclick = () => { mode = v; if (v !== 'custom') { store.set('sigSize', v); num.value = v; } else { num.focus(); num.select(); } paint(); };
+      sizeSeg.append(b);
+    }
+    num.oninput = () => { const v = Math.round(+num.value); if (v >= 30 && v <= 300) store.set('sigSize', v); };
+    num.onblur = () => { num.value = clamp(Math.round(+num.value) || sigW(), 30, 300); store.set('sigSize', +num.value); };
+    ss.append(sizeSeg, custom); paint();
+    edit.append(row('Signature size', 'Width when you place it: Small 72 pt, Medium 96, Large 120, or your own (30–300). Each one can still be resized by its corner.', ss));
     const df = document.createElement('select'); df.className = 'input setselect';
     for (const f of DATE_FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.f(new Date()); df.append(o); }
     df.value = dateFormat(); df.onchange = () => store.set('dateFormat', df.value);

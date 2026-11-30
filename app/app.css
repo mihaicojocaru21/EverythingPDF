@@ -701,3 +701,14 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 @media (max-width:1640px){ #tocBtn span,#pagesBtn span,#rotateBtn span,#cropBtn span,#redactBtn span,#moreBtn span{display:none} #tocBtn,#pagesBtn,#rotateBtn,#cropBtn,#redactBtn,#moreBtn{padding:0 8px} }
 @media (max-width:1300px){ .tbtn span{display:none} .tbtn{padding:0 8px} }
 .mbar{left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
+
+/* many documents open: tabs shrink first, and Home stays pinned at the left while the rest scroll */
+.dtab{flex:0 1 200px;min-width:86px}
+.tab0{position:sticky;left:-4px;z-index:2;background:var(--surface);box-shadow:6px 0 8px -6px rgba(0,0,0,.25)}
+.tab0.on{background:var(--active)}
+.tab0:hover{background:var(--hover)}
+
+.sizeseg{width:320px;flex:none}
+.sizein{display:flex;align-items:center;gap:6px;flex:none;color:var(--muted);font-size:13px}
+.sizein .input{width:72px;height:32px;text-align:right}
+@media (max-width:900px){.setinline{flex-wrap:wrap}.sizeseg{width:100%}}

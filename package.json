@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "description": "Semnează documente PDF local, fără internet",
   "main": "main.js",
@@ -107,7 +107,7 @@
     },
     "nsis": {
       "oneClick": false,
-      "perMachine": false,
+      "perMachine": true,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
@@ -129,7 +129,7 @@
         "provider": "github",
         "owner": "mihaicojocaru21",
         "repo": "EverythingPDF-releases",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   },

@@ -22,5 +22,12 @@ const run = args => execFileSync('npx', ['electron-builder', ...args, '--publish
   { cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 run(['--win', 'nsis', '--x64']);
 if (!onlyWin) run(['--mac', 'dmg', 'zip']);              // the zip is what installed Macs download to update themselves
+// The release is uploaded as a draft, so installed apps can't see it half-uploaded; it goes public only now, with every file in place.
+const tag = `v${pkg.version}`;
+const assets = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--repo', `${repo.owner}/${repo.repo}`, '--json', 'assets'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } })).assets.map(a => a.name);
+const need = ['latest.yml', ...(onlyWin ? [] : ['latest-mac.yml']), `EverythingPDF-${pkg.version}-Windows-x64-Setup.exe`, ...(onlyWin ? [] : [`EverythingPDF-${pkg.version}-Mac.zip`])];
+const missing = need.filter(n => !assets.includes(n));
+if (missing.length) { console.error(`Not published: these files are missing from the draft: ${missing.join(', ')}`); process.exit(1); }
+execFileSync('gh', ['release', 'edit', tag, '--repo', `${repo.owner}/${repo.repo}`, '--draft=false', '--latest'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 console.log(`\nDone. Colleagues on older versions will see "EverythingPDF ${pkg.version} is available" within a few hours (or at the next start).`);
 console.log(`Release page: https://github.com/${repo.owner}/${repo.repo}/releases/tag/v${pkg.version}`);

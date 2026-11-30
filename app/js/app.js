@@ -731,7 +731,9 @@ const DATE_FORMATS = [
 ];
 const formatDate = (t, id) => (DATE_FORMATS.find(x => x.id === id) || DATE_FORMATS[0]).f(new Date(t));
 const dateFormat = () => store.get('dateFormat', 'dmy.');
-const SIG_W = 96;          // width of a newly placed signature, in PDF points
+// width of a newly placed signature, in PDF points (Settings → Signature size)
+const SIG_SIZES = [[72, 'Small'], [96, 'Medium'], [120, 'Large']];
+const sigW = () => store.get('sigSize', 72);
 // 1.10: new text is 25% bigger — scale up the size remembered from before, once
 if (!store.get('textBig125')) { const t = store.get('textStyle', null); if (t?.ratio) { t.ratio *= 1.25; store.set('textStyle', t); } store.set('textBig125', true); }
 const TEXT_COLORS = ['#111111', '#1a3a8f', '#c62828', '#2e7d32', '#6b7079'];
@@ -1041,7 +1043,7 @@ function startPlacing(p) {
   $('#hint').innerHTML = 'Click on the page to place it · <b>Esc</b> to cancel';
   ghost.innerHTML = '';
   if (p.type === 'image') {
-    const w = (p.w || SIG_W) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
+    const w = (p.w || sigW()) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
     const img = new Image(); img.src = p.src; ghost.append(img);
   } else {
     ghost.style.width = ghost.style.height = 'auto';
@@ -1071,7 +1073,7 @@ function onLayerClick(e) {
   const pg = state.pages[pageIdx], p = state.pending, before = snap();
   let it;
   if (p.type === 'image') {
-    const w = Math.min(p.w || SIG_W, pg.w * 0.36), h = w / p.ratio;
+    const w = Math.min(p.w || sigW(), pg.w * 0.36), h = w / p.ratio;
     it = { id: ++uid, page: pageIdx, type: 'image', src: p.src, w, h, x: px - w / 2, y: py - h / 2 };
   } else {
     const fs = suggestFontSize(pageIdx, py);
