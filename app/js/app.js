@@ -731,7 +731,7 @@ const DATE_FORMATS = [
 ];
 const formatDate = (t, id) => (DATE_FORMATS.find(x => x.id === id) || DATE_FORMATS[0]).f(new Date(t));
 const dateFormat = () => store.get('dateFormat', 'dmy.');
-const SIG_W = 120;          // width of a newly placed signature, in PDF points
+const SIG_W = 96;          // width of a newly placed signature, in PDF points
 // 1.10: new text is 25% bigger — scale up the size remembered from before, once
 if (!store.get('textBig125')) { const t = store.get('textStyle', null); if (t?.ratio) { t.ratio *= 1.25; store.set('textStyle', t); } store.set('textBig125', true); }
 const TEXT_COLORS = ['#111111', '#1a3a8f', '#c62828', '#2e7d32', '#6b7079'];
@@ -898,14 +898,13 @@ function renderItems() {
     else if (Annot.TYPES.has(it.type)) Annot.render(el, it);
     else {
       const t = document.createElement('span'); t.className = 'txt'; t.textContent = shownText(it);
-      t.addEventListener('dblclick', () => editText(el, it));
       el.append(t);
     }
     const rs = document.createElement('div'); rs.className = 'rs'; rs.title = 'Drag to resize';
     const del = document.createElement('button'); del.className = 'del'; del.title = 'Delete'; del.innerHTML = icon('x');
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
-    if (it.type === 'text') el.append(textBar(el, it));
+    if (it.type === 'text') { el.append(textBar(el, it)); el.addEventListener('dblclick', e => { if (!e.target.closest('.tbar, .del') && !el.querySelector('[contenteditable="true"]')) editText(el, it, undefined, 'end'); }); }
     if (it.cover) Annot.renderCover(pg, it);
     pg.layer.append(el);
     place(el, it);
@@ -931,6 +930,7 @@ function interact(el, it) {
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.tbar') || e.target.closest('.notepop') || el.querySelector('[contenteditable="true"]')) return;
     e.preventDefault(); e.stopPropagation();
+    const wasSel = state.sel === it.id;                  // a second click on selected text starts editing it
     select(it.id); viewer.focus({ preventScroll: true });
     if (it.type === 'mark') return;                      // highlights stay on their words
     const resize = e.target.classList.contains('rs');
@@ -965,6 +965,7 @@ function interact(el, it) {
       if (moved && resize && it.type === 'text') { rememberText(it); const l = el.querySelector('.tsize'); if (l) l.textContent = Math.round(it.fontSize) + ' pt'; }
       if (moved) commit(before);
       else if (it.type === 'note' && !resize) Annot.openNote(el, it);
+      else if (it.type === 'text' && !resize && wasSel) editText(el, it, undefined, 'end');
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
