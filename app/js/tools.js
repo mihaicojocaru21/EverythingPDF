@@ -859,6 +859,7 @@ const Tools = (() => {
     { sec: 'Edit and secure' },
     { id: 'sign', t: 'Sign', d: 'Your signature, initials, text and the date, anywhere on the page.', i: 'pen', c: '#7c5ce6' },
     { id: 'edit', t: 'Edit text', d: 'Change the words already in the PDF.', i: 'edit', c: '#7c5ce6' },
+    { id: 'whiteout', t: 'Whiteout', d: 'Cover text or anything on the page with a white box, then type over it.', i: 'whiteout', c: '#7c5ce6' },
     { id: 'markup', t: 'Highlight & notes', d: 'Highlight, underline or strike out text, and add comments.', i: 'highlight', c: '#7c5ce6' },
     { id: 'draw', t: 'Draw', d: 'Pen, checkmarks, crosses, arrows and shapes.', i: 'draw', c: '#7c5ce6' },
     { id: 'watermark', t: 'Watermark', d: 'Text or an image over the pages, like “CONFIDENTIAL”.', i: 'drop', c: '#7c5ce6' },
@@ -891,6 +892,7 @@ const Tools = (() => {
     if (tool === 'organize' || tool === 'rotate') { openOrganizer(); if (tool === 'rotate' && org) { org.sel = new Set(state.pages.map((_, i) => i)); drawOrganizer(); toast('All pages are selected — choose Left or Right.'); } return; }
     if (tool === 'sign') return openPop();
     if (tool === 'edit') return Annot.setEdit(true);
+    if (tool === 'whiteout') return Annot.setTool({ kind: 'whiteout', color: '#ffffff', lw: 0 });
     if (tool === 'markup') return Annot.setTool({ kind: 'highlight', color: store.get('annot.hl', '#ffe14d') });
     if (tool === 'draw') return Annot.setTool({ kind: 'ink', color: store.get('annot.ink', '#111111'), lw: store.get('annot.lw', 1.8) });
     if (tool === 'ocr') return OCR.start(true);
@@ -917,6 +919,7 @@ const Tools = (() => {
   $('#moreBtn').dataset.menu = '1';
   $('#moreBtn').onclick = e => showMenu(e.currentTarget, [
     { head: 'Edit' },
+    { label: 'Whiteout', icon: 'whiteout', action: () => Annot.setTool({ kind: 'whiteout', color: '#ffffff', lw: 0 }) },
     { label: 'Page numbers', icon: 'hash', action: () => openPanel('numbers') },
     { label: 'Watermark', icon: 'drop', action: () => openPanel('watermark') },
     { label: 'Protect with password', icon: 'lock', action: () => openPanel('protect') },

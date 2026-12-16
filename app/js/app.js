@@ -372,9 +372,9 @@ function renderTabs() {
   }
   bar.querySelector('.dtab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-async function closeTab(t) {
+async function closeTab(t, force = false) {
   if (!t) return;
-  if (tabDirty(t) && !(await confirmDiscard([t]))) return;
+  if (!force && tabDirty(t) && !(await confirmDiscard([t]))) return;
   Split.close(t);
   const idx = tabs.indexOf(t), wasActive = t === activeTab, visible = wasActive && !onHome();
   if (wasActive) {
@@ -390,6 +390,30 @@ async function closeTab(t) {
     showEditor(false); document.title = 'EverythingPDF'; refreshHome();
   }
   renderTabs();
+}
+// Move a document to a window of its own (dragged out of the window, or "Move to New Window"); at: screen point
+async function moveToNewWindow(t, at) {
+  if (!desk?.newWindow || !t) return;
+  if (t === activeTab) { const ed = document.activeElement; if (ed?.isContentEditable) { ed.blur(); await nextFrame(); } stashActive(); }
+  const doc = {
+    name: t.name, path: t.path && !t.path.startsWith('mem:') ? t.path : null, bytes: t.bytes, isNew: t.isNew,
+    moved: { items: t.items, form: [...(t.form || new Map())], protect: t.protect, saveMode: t.saveMode, dirty: tabDirty(t) },
+  };
+  await desk.newWindow(doc, at);
+  await closeTab(t, true);
+}
+// Every open document in a window of its own, arranged in a grid on this screen (this window keeps the one in view).
+async function splitAllWindows() {
+  if (!desk?.newWindow || tabs.length < 2) return;
+  const keep = !onHome() && activeTab ? activeTab : tabs[0];
+  const n = tabs.length, cols = n <= 3 ? n : Math.ceil(n / 2), rows = n <= 3 ? 1 : 2;
+  const A = { x: screen.availLeft ?? 0, y: screen.availTop ?? 0, w: screen.availWidth, h: screen.availHeight };
+  const cell = k => ({ x: A.x + (k % cols) * A.w / cols, y: A.y + Math.floor(k / cols) * A.h / rows, width: A.w / cols, height: A.h / rows });
+  await desk.setBounds(cell(0));
+  if (keep !== activeTab || onHome()) await activateTab(keep);
+  setTimeout(() => { if (state.pages.length && !onHome()) setScale(fitScale(false)); }, 300);   // fit the page to the smaller window
+  const others = tabs.filter(t => t !== keep);
+  for (let k = 0; k < others.length; k++) await moveToNewWindow(others[k], { bounds: cell(k + 1) });
 }
 function cycleTab(step) {
   if (!tabs.length) return;
@@ -431,6 +455,14 @@ async function openDocument(f) {
   tabs.splice(activeTab ? tabs.indexOf(activeTab) + 1 : tabs.length, 0, t);   // new tab opens next to the current one
   await activateTab(t, true);
   if (t !== activeTab) return;
+  if (f.moved) {                                        // moved here from another window, with its unsaved work
+    const m = f.moved;
+    state.items = m.items || []; state.form = new Map(m.form || []); state.protect = m.protect || null; state.saveMode = m.saveMode || null;
+    uid = Math.max(uid, ...state.items.map(i => +i.id || 0));
+    if (m.dirty) { state.version = Math.max(state.version, 1); state.savedVersion = 0; }
+    $('#lockBadge').hidden = !state.protect;
+    renderItems(); updateDirty(); renderTabs();
+  }
   if (f.path) makeThumb(state.loadId);
   if (encrypted) toast('The author restricted this document. You can read it, but not change it.', true);
   if (state.pendingTool) { const tool = state.pendingTool; state.pendingTool = null; Tools.run(tool); }
@@ -529,6 +561,7 @@ function layoutPages() {
   $('#pages').style.setProperty('--scale-factor', s);
   $('#zoomVal').textContent = Math.round(s * 100) + '%';
   positionItems();
+  if (typeof Annot !== 'undefined') requestAnimationFrame(() => Annot.redrawSelection());
 }
 async function renderPage(p) {
   const scale = state.scale;
@@ -564,6 +597,7 @@ async function renderTextLayer(p) {
     const tc = await p.page.getTextContent();
     if (!tl.isConnected || !tc.items.length) return;
     await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: p.page.getViewport({ scale: state.scale }) }).promise;
+    Annot.attachGlyphs(p);                // real letter widths, for selection and highlights
   } catch { /* text layer is a convenience; the page still shows */ }
 }
 function freePage(p) {

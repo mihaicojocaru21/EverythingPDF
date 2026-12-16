@@ -9,8 +9,10 @@ const isMac = process.platform === 'darwin';
 if (!app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'EverythingPDF-dev'));
 const MAX_RECENTS = 50;
 let win = null;
-let rendererReady = false;
-let dirty = false;
+// Several windows can be open; `win` is the one the user last used (menus, files from Finder, updates go there).
+// Each window keeps its own state on itself: w.ready (page loaded), w.dirty (unsaved changes), w.allow (may close).
+const allWins = () => BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && w.epdf);
+const winOf = e => BrowserWindow.fromWebContents(e.sender) || win;
 let lastDir = app.getPath('documents');
 const pendingFiles = [];
 
@@ -39,7 +41,7 @@ function touchRecent(filePath, size) {
   app.addRecentDocument(filePath);
   notifyRecents();
 }
-function notifyRecents() { if (win && rendererReady) win.webContents.send('recents-changed'); }
+function notifyRecents() { for (const w of allWins()) if (w.ready) w.webContents.send('recents-changed'); }
 const isKnown = p => recents.some(r => r.path === p);
 
 const openedPaths = new Set();     // files the user opened in this session: the only ones "Save" may overwrite
@@ -63,7 +65,7 @@ function showWindow() {
 }
 async function sendFile(filePath) {
   if (app.isReady()) showWindow();
-  if (!win || !rendererReady) { if (!pendingFiles.includes(filePath)) pendingFiles.push(filePath); return; }
+  if (!win || !win.ready) { if (!pendingFiles.includes(filePath)) pendingFiles.push(filePath); return; }
   try {
     win.webContents.send('open-file', await readPdf(filePath));
   } catch (e) {
@@ -90,7 +92,7 @@ const HEADER_H = 56;
 const overlay = () => nativeTheme.shouldUseDarkColors
   ? { color: '#26272b', symbolColor: '#ececef', height: HEADER_H - 1 }
   : { color: '#ffffff', symbolColor: '#1d1f23', height: HEADER_H - 1 };
-nativeTheme.on('updated', () => { if (win && !isMac) try { win.setTitleBarOverlay(overlay()); } catch {} });
+nativeTheme.on('updated', () => { if (!isMac) for (const w of allWins()) try { w.setTitleBarOverlay(overlay()); } catch {} });
 // Light / dark / follow the system — chosen in Settings, remembered in theme.json, applied before the window opens.
 const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
 try { const t = JSON.parse(fss.readFileSync(themeFile(), 'utf8')).theme; if (['light', 'dark', 'system'].includes(t)) nativeTheme.themeSource = t; } catch {}
@@ -98,19 +100,18 @@ ipcMain.handle('theme-get', () => nativeTheme.themeSource);
 ipcMain.handle('theme-set', (_e, t) => {
   if (!['light', 'dark', 'system'].includes(t)) return;
   nativeTheme.themeSource = t;
-  if (win) try { win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7'); } catch {}
+  for (const w of allWins()) try { w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7'); } catch {}
   fs.mkdir(path.dirname(themeFile()), { recursive: true }).then(() => fs.writeFile(themeFile(), JSON.stringify({ theme: t }))).catch(() => {});
 });
-let quitting = false, allowClose = false;
+let quitting = false;
 app.on('before-quit', () => { quitting = true; });
 
 // hidden: prepare a window in the background (after the user closes the last one on macOS),
 // so the next PDF opened from Finder or a Dock click shows up instantly.
-function createWindow({ hidden = false } = {}) {
-  rendererReady = false;
-  dirty = false;
-  win = new BrowserWindow({
-    width: 1320, height: 880, minWidth: 760, minHeight: 520,
+// open: a document to show in the new window (moved from another window); bounds: where to put it
+function createWindow({ hidden = false, open = null, bounds = null } = {}) {
+  const w = new BrowserWindow({
+    width: 1320, height: 880, minWidth: 560, minHeight: 420, ...(bounds || {}),
     title: APP_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7',
     show: false,
@@ -121,47 +122,66 @@ function createWindow({ hidden = false } = {}) {
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => { if (!hidden) win.show(); });
-  const fs = v => () => win?.webContents.send('fullscreen', v);   // traffic lights disappear in full screen
-  win.on('enter-full-screen', fs(true)); win.on('leave-full-screen', fs(false));
-  win.loadFile(path.join(__dirname, 'app', 'index.html'));
-  win.webContents.on('will-navigate', e => e.preventDefault());
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  Object.assign(w, { epdf: true, ready: false, dirty: false, allow: false, pendingOpen: open });
+  if (!win || !hidden) win = w;
+  w.on('focus', () => { win = w; });
+  w.once('ready-to-show', () => { if (!hidden) w.show(); });
+  const fsv = v => () => w.isDestroyed() || w.webContents.send('fullscreen', v);   // traffic lights disappear in full screen
+  w.on('enter-full-screen', fsv(true)); w.on('leave-full-screen', fsv(false));
+  w.loadFile(path.join(__dirname, 'app', 'index.html'));
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  allowClose = false;
-  win.on('close', e => {
-    if (!dirty || allowClose) return;
+  w.on('close', e => {
+    if (!w.dirty || w.allow) return;
     e.preventDefault();
-    if (rendererReady) { win.webContents.send('close-request'); return; }   // the app asks in its own dialog
-    const choice = dialog.showMessageBoxSync(win, {
+    if (w.ready) { w.webContents.send('close-request'); return; }   // the app asks in its own dialog
+    const choice = dialog.showMessageBoxSync(w, {
       type: 'warning', buttons: ['Close without saving', 'Cancel'], defaultId: 1, cancelId: 1,
       message: 'You have unsaved changes', detail: 'If you close now, your edits will be lost.',
     });
-    if (choice === 0) { allowClose = true; dirty = false; quitting ? app.quit() : win.close(); } else quitting = false;
+    if (choice === 0) { w.allow = true; w.dirty = false; quitting ? app.quit() : w.close(); } else quitting = false;
   });
-  win.on('closed', () => {
-    win = null; rendererReady = false;
-    if (isMac && !quitting) setTimeout(() => { if (!win && !quitting) createWindow({ hidden: true }); }, 400);
+  w.on('closed', () => {
+    if (win === w) win = allWins().find(x => x !== w && x.isVisible()) || allWins().find(x => x !== w) || null;
+    if (isMac && !quitting && !win) setTimeout(() => { if (!win && !quitting) createWindow({ hidden: true }); }, 400);
   });
+  return w;
 }
 
 /* ---------------- IPC ---------------- */
-ipcMain.on('renderer-ready', () => {
-  rendererReady = true;
-  pendingFiles.splice(0).forEach(sendFile);
+ipcMain.on('renderer-ready', e => {
+  const w = winOf(e); if (!w) return;
+  w.ready = true;
+  if (w.pendingOpen) { const f = w.pendingOpen; w.pendingOpen = null; w.webContents.send('open-file', f); }
+  if (w === win) pendingFiles.splice(0).forEach(sendFile);
 });
-ipcMain.on('set-dirty', (_e, v) => { dirty = !!v; if (win && isMac) win.setDocumentEdited(dirty); });
+ipcMain.on('set-dirty', (e, v) => { const w = winOf(e); if (!w) return; w.dirty = !!v; if (isMac) w.setDocumentEdited(w.dirty); });
 // answer to 'close-request': true = close (changes saved or discarded), false = stay
-ipcMain.on('close-answer', (_e, ok) => {
-  if (!win) return;
-  if (ok) { allowClose = true; dirty = false; if (quitting) app.quit(); else win.close(); }
+ipcMain.on('close-answer', (e, ok) => {
+  const w = winOf(e); if (!w) return;
+  if (ok) { w.allow = true; w.dirty = false; if (quitting) app.quit(); else w.close(); }
   else quitting = false;
+});
+const roundB = b => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
+// "Split All into Windows": the window that asked takes its own place in the grid
+ipcMain.handle('win-bounds', (e, b) => { const w = winOf(e); if (!w || !b) return; if (w.isFullScreen()) w.setFullScreen(false); if (w.isMaximized()) w.unmaximize(); w.setBounds(roundB(b)); });
+// a document dragged out of its window (or "Move to New Window"): it opens in a window of its own
+ipcMain.handle('new-window', (e, doc, at) => {
+  const from = winOf(e), b = from?.getBounds() || { width: 1320, height: 880 };
+  const width = Math.max(760, Math.round(b.width * 0.75)), height = Math.max(520, Math.round(b.height * 0.9));
+  const bounds = at?.bounds ? roundB(at.bounds)
+    : at && Number.isFinite(at.x) ? { x: Math.round(at.x - 120), y: Math.round(at.y - 20), width, height }
+    : { x: (b.x ?? 0) + 40, y: (b.y ?? 0) + 40, width, height };
+  if (doc?.path) openedPaths.add(doc.path);
+  createWindow({ open: doc, bounds });
+  return true;
 });
 
 ipcMain.handle('open-pdf', async () => {
-  const r = await dialog.showOpenDialog(win, {
+  const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || win, {
     title: 'Open PDF', defaultPath: lastDir,
     filters: [{ name: 'PDF Documents', extensions: ['pdf'] }], properties: ['openFile'],
   });
@@ -175,7 +195,7 @@ ipcMain.handle('open-path', async (_e, p) => {          // a PDF dropped onto th
 });
 
 ipcMain.handle('save-pdf', async (_e, name, bytes, thumb) => {
-  const r = await dialog.showSaveDialog(win, {
+  const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || win, {
     title: 'Save PDF', defaultPath: path.join(lastDir, name),
     filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
   });
@@ -234,7 +254,7 @@ const FILTERS = {
   image: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }],
 };
 ipcMain.handle('pick-files', async (_e, kind, multi) => {
-  const r = await dialog.showOpenDialog(win, {
+  const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || win, {
     title: kind === 'word' ? 'Choose a Word document' : kind === 'image' ? 'Choose images' : 'Choose PDF files', defaultPath: lastDir,
     filters: FILTERS[kind] || FILTERS.pdf, properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
   });
@@ -243,7 +263,7 @@ ipcMain.handle('pick-files', async (_e, kind, multi) => {
   return Promise.all(r.filePaths.map(async p => ({ name: path.basename(p), path: p, bytes: new Uint8Array(await fs.readFile(p)) })));
 });
 ipcMain.handle('save-file', async (_e, name, bytes, kind, thumb) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(lastDir, name), filters: FILTERS[kind] || FILTERS.pdf });
+  const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || win, { title: 'Save', defaultPath: path.join(lastDir, name), filters: FILTERS[kind] || FILTERS.pdf });
   if (r.canceled || !r.filePath) return null;
   const buf = Buffer.from(bytes);
   await fs.writeFile(r.filePath, buf);
@@ -256,7 +276,7 @@ ipcMain.handle('save-file', async (_e, name, bytes, kind, thumb) => {
   return { path: r.filePath, name: path.basename(r.filePath) };
 });
 ipcMain.handle('save-files', async (_e, files) => {        // several outputs (split) → pick a folder
-  const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the files', defaultPath: lastDir, properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save Here' });
+  const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || win, { title: 'Choose a folder for the files', defaultPath: lastDir, properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save Here' });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = r.filePaths[0]; let first = null;
   for (const f of files) {
@@ -322,7 +342,7 @@ ipcMain.handle('html-to-pdf', async (_e, html) => {         // built-in renderer
 
 /* ---------------- printing: the app's own Print window sends finished page images here ---------------- */
 ipcMain.handle('printers', async () => {
-  try { return (await win.webContents.getPrintersAsync()).map(p => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault })); }
+  try { return (await (BrowserWindow.getFocusedWindow() || win).webContents.getPrintersAsync()).map(p => ({ name: p.name, label: p.displayName || p.name, isDefault: !!p.isDefault })); }
   catch { return []; }
 });
 // pages: [Uint8Array JPEG], o: { deviceName, copies, color, landscape }
@@ -347,7 +367,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v) || a));
 
 /* ---------------- menu ---------------- */
 function buildMenu() {
-  const send = cmd => () => win && win.webContents.send('menu', cmd);
+  const send = cmd => () => { const w = BrowserWindow.getFocusedWindow() || win; if (w && !w.isDestroyed()) w.webContents.send('menu', cmd); };
   // Undo/redo: native for text fields, the app's own history for placed signatures.
   const undoRedo = cmd => (_m, w) => w && w.webContents.send('menu', cmd);
   const template = [
@@ -430,7 +450,7 @@ function friendlyError(e) {
   const first = m.split('\n')[0].replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
   return first.length > 0 && first.length <= 120 ? first : 'Something went wrong. Please try again later.';
 }
-const sendUpdate = s => { if (win && rendererReady) win.webContents.send('update-status', s); };
+const sendUpdate = s => { if (win && !win.isDestroyed() && win.ready) win.webContents.send('update-status', s); };
 // macOS: the .app bundle this copy runs from, and whether we may replace it
 // (not from the DMG, not from a quarantine "translocation" copy, and the folder must be writable by the user)
 const macBundle = () => path.resolve(process.execPath, '..', '..', '..');
@@ -571,8 +591,8 @@ ipcMain.handle('update-install', async () => {
 });
 ipcMain.on('update-cancel', () => { if (!dl) return; dl.cancelled = true; try { dl.abort(); } catch {} });
 ipcMain.on('update-restart', () => {
-  if (process.platform === 'darwin') { if (!macPending) return; macSwap(true); dirty = false; allowClose = true; app.quit(); return; }
-  allowClose = false; getUpdater().quitAndInstall(true, true);
+  if (process.platform === 'darwin') { if (!macPending) return; macSwap(true); for (const w of allWins()) { w.dirty = false; w.allow = true; } app.quit(); return; }
+  for (const w of allWins()) w.allow = false; getUpdater().quitAndInstall(true, true);
 });
 ipcMain.on('update-open', () => shell.openExternal(updateInfo?.url || RELEASES_URL));
 

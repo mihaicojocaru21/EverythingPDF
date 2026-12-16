@@ -47,6 +47,7 @@ const Annot = (() => {
         break;
       }
       case 'rect': S.push(['M', i, i], ['L', W - i, i], ['L', W - i, H - i], ['L', i, H - i], ['Z']); break;
+      case 'whiteout': S.push(['M', 0, 0], ['L', W, 0], ['L', W, H], ['L', 0, H], ['Z']); break;
       case 'ellipse': {
         const cx = W / 2, cy = H / 2, rx = W / 2 - i, ry = H / 2 - i, k = 0.5523;
         S.push(['M', cx + rx, cy], ['C', cx + rx, cy + ry * k, cx + rx * k, cy + ry, cx, cy + ry], ['C', cx - rx * k, cy + ry, cx - rx, cy + ry * k, cx - rx, cy],
@@ -70,6 +71,18 @@ const Annot = (() => {
       const svg = document.createElementNS(SVGNS, 'svg'), path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('fill', 'none'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
       svg.append(path); el.append(svg);
+      if (it.kind === 'whiteout') {
+        el.classList.add('whiteout'); el.title = 'Whiteout · double-click to type on it'; el.append(fillBar(it));
+        el.addEventListener('dblclick', e => {                      // type the new text right on the box
+          if (e.target.closest('.mbar, .del')) return;
+          e.stopPropagation();
+          const pg = state.pages[it.page], pr = pg.el.getBoundingClientRect(), s = state.scale;
+          const x = (e.clientX - pr.left) / s, y = (e.clientY - pr.top) / s, fs = suggestFontSize(it.page, y), before = snap();
+          const t = { id: ++uid, page: it.page, type: 'text', text: 'Text', fontSize: fs, ...textStyleDefaults(), w: 0, h: 0, x, y: y - fs * 0.62, fresh: true };
+          state.items.push(t); state.sel = t.id; renderItems();
+          editText($(`.item[data-id="${t.id}"]`), t, before);
+        });
+      }
     } else if (it.type === 'note') {
       el.innerHTML = `<span class="noteicon" style="--c:${it.color || '#ffd43b'}">${icon('note')}</span>`;
       el.title = it.text || 'Note';
@@ -85,7 +98,8 @@ const Annot = (() => {
       const svg = el.querySelector('svg'), path = svg.firstChild, W = it.w * s, H = it.h * s;
       svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
       path.setAttribute('d', toD(segments(it, it.w, it.h), (x, y) => [x * s, y * s]));
-      path.setAttribute('stroke', it.color); path.setAttribute('stroke-width', (it.lw || 2) * s);
+      if (it.kind === 'whiteout') { path.setAttribute('fill', it.color); path.setAttribute('stroke', 'none'); }
+      else { path.setAttribute('stroke', it.color); path.setAttribute('stroke-width', (it.lw || 2) * s); }
     }
   }
   // a small bar on a selected highlight: change its color
@@ -95,6 +109,19 @@ const Annot = (() => {
       const b = document.createElement('button'); b.className = 'sw' + (c === it.color ? ' on' : ''); b.style.background = c; b.title = 'Color';
       b.addEventListener('pointerdown', e => e.stopPropagation());
       b.onclick = e => { e.stopPropagation(); const before = snap(); it.color = c; renderItems(); commit(before); };
+      bar.append(b);
+    }
+    return bar;
+  }
+  // color choice on a selected whiteout box: white, the page's own color under it, light gray, black
+  function fillBar(it) {
+    const bar = document.createElement('div'); bar.className = 'mbar';
+    const list = [...new Set([it.pageColor || '#ffffff', '#ffffff', '#eeeeee', '#000000'])];
+    for (const c of list) {
+      const b = document.createElement('button'); b.className = 'sw' + (c === it.color ? ' on' : ''); b.style.background = c;
+      b.title = c === it.pageColor && c !== '#ffffff' ? 'Page color (automatic)' : c === '#ffffff' ? 'White' : c === '#000000' ? 'Black' : 'Light gray';
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      b.onclick = e => { e.stopPropagation(); const before = snap(); it.color = c; renderItems(); commit(before); };   // this box only: new boxes take the page color
       bar.append(b);
     }
     return bar;
@@ -118,7 +145,9 @@ const Annot = (() => {
   const rectSegs = (r, it) => [['M', r.x - it.x, r.y - it.y], ['L', r.x - it.x + r.w, r.y - it.y], ['L', r.x - it.x + r.w, r.y - it.y + r.h], ['L', r.x - it.x, r.y - it.y + r.h], ['Z']];
   function bake(pdf, page, it) {
     const { BlendMode, LineCapStyle, PDFHexString, PDFString } = PDFLib;
-    if (it.type === 'draw') {
+    if (it.type === 'draw' && it.kind === 'whiteout') {
+      drawPath(page, segments(it, it.w, it.h), it, { color: hexRgb(it.color) });
+    } else if (it.type === 'draw') {
       drawPath(page, segments(it, it.w, it.h), it, { borderColor: hexRgb(it.color), borderWidth: it.lw || 2, borderLineCap: LineCapStyle.Round });
     } else if (it.type === 'mark') {
       for (const r of it.rects) {
@@ -181,7 +210,7 @@ const Annot = (() => {
     $('#markBtn').classList.toggle('on', !!t && ['highlight', 'underline', 'strike', 'note'].includes(t.kind));
     $('#drawBtn').classList.toggle('on', !!t && !['highlight', 'underline', 'strike', 'note'].includes(t.kind));
     const H = { highlight: 'Select text to highlight it', underline: 'Select text to underline it', strike: 'Select text to strike it out', note: 'Click where the note goes',
-      ink: 'Draw with the pen', check: 'Click to place a checkmark', cross: 'Click to place a cross', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse' };
+      ink: 'Draw with the pen', check: 'Click to place a checkmark', cross: 'Click to place a cross', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', whiteout: 'Drag over what you want to cover — double-click a box to type on it' };
     if (t) { $('#hint').innerHTML = `${H[t.kind]} · <b>Esc</b> to stop`; $('#hint').classList.add('show'); }
     else if (!state.pending) $('#hint').classList.remove('show');
     if (t) { closeSelBar(); if (state.pending) stopPlacing(); if (state.mode) Tools.closePanel(); }
@@ -189,7 +218,7 @@ const Annot = (() => {
   const lastColor = (k, def) => store.get('annot.' + k, def);
   function pickTool(kind) {
     const isHl = kind === 'highlight';
-    const color = isHl ? lastColor('hl', HL_COLORS[0]) : ['underline', 'strike'].includes(kind) ? lastColor('line', '#c62828') : kind === 'note' ? '#ffd43b' : lastColor('ink', INK_COLORS[0]);
+    const color = kind === 'whiteout' ? '#ffffff' : isHl ? lastColor('hl', HL_COLORS[0]) : ['underline', 'strike'].includes(kind) ? lastColor('line', '#c62828') : kind === 'note' ? '#ffd43b' : lastColor('ink', INK_COLORS[0]);
     setTool(tool?.kind === kind ? null : { kind, color, lw: kind === 'ink' ? store.get('annot.lw', 1.8) : 1.6 });
   }
   function colorRow(list, cur, onPick) {
@@ -213,6 +242,8 @@ const Annot = (() => {
   $('#drawBtn').onclick = e => {
     if (tool && !['highlight', 'underline', 'strike', 'note'].includes(tool.kind)) { setTool(null); return; }
     Tools.showMenu(e.currentTarget, [
+      { label: 'Whiteout', icon: 'whiteout', action: () => pickTool('whiteout') },
+      '-',
       { label: 'Pen', icon: 'draw', action: () => pickTool('ink') },
       { label: 'Checkmark', icon: 'check', action: () => pickTool('check') },
       { label: 'Cross', icon: 'cross', action: () => pickTool('cross') },
@@ -253,6 +284,7 @@ const Annot = (() => {
     // live preview while dragging
     const svg = document.createElementNS(SVGNS, 'svg'), path = document.createElementNS(SVGNS, 'path');
     svg.setAttribute('class', 'drawlive'); path.setAttribute('fill', 'none'); path.setAttribute('stroke', t.color); path.setAttribute('stroke-width', t.lw * s);
+    if (t.kind === 'whiteout') { path.setAttribute('fill', t.color); path.setAttribute('stroke', '#2f6bf3'); path.setAttribute('stroke-width', 1); path.setAttribute('stroke-dasharray', '4 3'); }
     path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
     svg.append(path); layer.append(svg);
     const pts = [p0];
@@ -276,6 +308,7 @@ const Annot = (() => {
       svg.remove();
       if (t.kind !== 'ink' && (!pts[1] || Math.hypot(pts[1][0] - p0[0], pts[1][1] - p0[1]) < 3)) return;
       const before = snap(), it = { id: ++uid, page: pageIdx, type: 'draw', ...box(t, pts) };
+      if (t.kind === 'whiteout') { it.pageColor = it.color = colorAround(pg, it); it.lw = 0; }
       state.items.push(it); renderItems(); commit(before);
     };
     layer.addEventListener('pointermove', move); layer.addEventListener('pointerup', up); layer.addEventListener('pointercancel', up);
@@ -283,7 +316,7 @@ const Annot = (() => {
   }
   // the item for a drawn shape: its box, and its points as fractions of the box (so it scales when resized)
   function box(t, pts) {
-    const pad = t.kind === 'rect' || t.kind === 'ellipse' ? 0 : t.lw / 2 + 0.5;
+    const pad = t.kind === 'rect' || t.kind === 'ellipse' || t.kind === 'whiteout' ? 0 : t.lw / 2 + 0.5;
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     let x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
     if (t.kind === 'arrow') { const L = Math.max(7, t.lw * 4); x0 -= L; y0 -= L; x1 += L; y1 += L; }
@@ -303,14 +336,108 @@ const Annot = (() => {
   }
 
   /* ---------------- text selection → highlight / underline / strike ---------------- */
+  /* The selectable text layer uses a stand-in font, so within a long line its letters drift from the printed ones.
+     Selected stretches are therefore measured again with the widths of a font like the PDF's (serif / sans / mono),
+     scaled to the line's real width — the same way search highlights are placed. */
+  // The real width of every letter, from the PDF's drawing instructions (each drawn glyph carries its advance width),
+  // matched in order to the text the selectable layer shows. Stored on each span as relative widths (span._ws).
+  const glyphJobs = new WeakMap();
+  function attachGlyphs(p) {
+    if (!p?.page) return Promise.resolve();
+    if (!glyphJobs.has(p.page)) glyphJobs.set(p.page, glyphData(p).catch(() => null));
+    return glyphJobs.get(p.page).then(d => d && assignGlyphs(p, d));
+  }
+  async function glyphData(p) {
+    {
+      const [ops, tc] = await Promise.all([p.page.getOperatorList(), p.page.getTextContent()]);
+      const O = pdfjsLib.OPS, show = new Set([O.showText, O.showSpacedText, O.nextLineShowText, O.nextLineSetSpacingShowText]), glyphs = [];
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        if (!show.has(ops.fnArray[i])) continue;
+        const arr = ops.argsArray[i].find(a => Array.isArray(a)) || [];
+        for (const g of arr) if (g && typeof g === 'object' && typeof g.unicode === 'string') glyphs.push(g);
+      }
+      if (!glyphs.length) return;
+      let gi = 0;
+      const widths = tc.items.map(it => {
+        if (!it.str) return null;
+        const chars = [...it.str], ws = [];
+        for (const ch of chars) {
+          let found = -1;
+          for (let k = gi; k < Math.min(glyphs.length, gi + 8); k++) {
+            const u = glyphs[k].unicode;
+            if (u === ch || (u.length > 1 && u.normalize('NFKC').startsWith(ch))) { found = k; break; }
+          }
+          if (found >= 0) { ws.push(glyphs[found].width || 0); gi = found + 1; } else ws.push(null);
+        }
+        const known = ws.filter(v => v != null);
+        if (known.length < chars.length * 0.6) return null;
+        const avg = known.reduce((a, b) => a + b, 0) / known.length;
+        return ws.map((v, k) => v ?? (/\s/.test(chars[k]) ? avg * 0.5 : avg));
+      });
+      return { items: tc.items, widths };
+    }
+  }
+  // spans of the text layer follow the text items in order (redone whenever the layer is rebuilt)
+  function assignGlyphs(p, { items, widths }) {
+    const spans = [...p.el.querySelectorAll('.textLayer span')];
+    let si = 0;
+    items.forEach((it, idx) => {
+      if (!it.str) return;
+      for (let k = si; k < Math.min(spans.length, si + 4); k++) if (spans[k].textContent === it.str) { if (widths[idx]) spans[k]._ws = widths[idx]; si = k + 1; break; }
+    });
+  }
+  function selRects() {
+    const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed) return [];
+    const range = sel.getRangeAt(0), out = [];
+    const inSpan = (node, sp) => node === sp || sp.contains(node);
+    const offsetIn = (node, off, sp, len, atEnd) => {
+      if (node.nodeType === 3 && sp.contains(node)) return Math.min(off, len);
+      if (node === sp) return off === 0 ? 0 : len;
+      return atEnd ? len : 0;
+    };
+    for (const sp of document.querySelectorAll('.textLayer span')) {
+      if (!range.intersectsNode(sp)) continue;
+      const text = sp.textContent; if (!text) continue;
+      const a = inSpan(range.startContainer, sp) ? offsetIn(range.startContainer, range.startOffset, sp, text.length, false) : 0;
+      const b = inSpan(range.endContainer, sp) ? offsetIn(range.endContainer, range.endOffset, sp, text.length, true) : text.length;
+      if (b <= a) continue;
+      const r = sp.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      const fam = /mono|courier/i.test(sp.style.fontFamily) ? 'monospace' : /serif/i.test(sp.style.fontFamily) && !/sans/i.test(sp.style.fontFamily) ? 'serif' : 'sans-serif';
+      const chars = [...text];
+      let ws;
+      if (sp._ws?.length === chars.length) { const t = sp._ws.reduce((x, y) => x + y, 0) || 1; ws = sp._ws.map(v => v * r.width / t); }
+      else {
+        ws = charWidths({ str: text, w: r.width, ff: fam });
+        const pg = state.pages.find(p => p.el === sp.closest('.page'));
+        if (pg && !sp.closest('.textLayer')._glyphTried) { sp.closest('.textLayer')._glyphTried = true; attachGlyphs(pg).then(() => { if (!selRaf) selRaf = requestAnimationFrame(drawSelection); }); }
+      }
+      // charWidths works per code point; map the UTF-16 offsets to code points
+      const cp = off => [...text.slice(0, off)].length;
+      const A = cp(a), B = cp(b);
+      let x0 = r.left; for (let k = 0; k < A && k < chars.length; k++) x0 += ws[k];
+      let x1 = x0; for (let k = A; k < B && k < chars.length; k++) x1 += ws[k];
+      const host = sp.closest('.page, .spage'); if (!host) continue;
+      out.push({ host, left: x0, top: r.top, width: x1 - x0, height: r.height });
+    }
+    return out;
+  }
+  // our own selection highlight, drawn on the measured rectangles
+  let selRaf = 0;
+  function drawSelection() {
+    selRaf = 0;
+    document.querySelectorAll('.selhl').forEach(n => n.remove());
+    for (const r of selRects()) {
+      const hb = r.host.getBoundingClientRect(), d = document.createElement('i'); d.className = 'selhl';
+      Object.assign(d.style, { left: r.left - hb.left + 'px', top: r.top - hb.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      r.host.append(d);
+    }
+  }
+  document.addEventListener('selectionchange', () => { if (!selRaf) selRaf = requestAnimationFrame(drawSelection); });
   function selectionMarks(kind, color) {
     const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed) return 0;
-    const range = sel.getRangeAt(0), byPage = new Map();
-    for (const r of range.getClientRects()) {
-      if (r.width < 1 || r.height < 1) continue;
-      const pageEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.page')
-        || state.pages.find(p => { const b = p.el.getBoundingClientRect(); return r.top >= b.top - 2 && r.bottom <= b.bottom + 2; })?.el;
-      if (!pageEl) continue;
+    const byPage = new Map();
+    for (const r of selRects()) {
+      const pageEl = r.host; if (!pageEl.classList.contains('page')) continue;       // marks go on the edited document only
       const i = +pageEl.dataset.i, b = pageEl.getBoundingClientRect(), s = state.scale;
       const rr = { x: (r.left - b.left) / s, y: (r.top - b.top) / s, w: r.width / s, h: r.height / s };
       if (!byPage.has(i)) byPage.set(i, []); byPage.get(i).push(rr);
@@ -348,7 +475,8 @@ const Annot = (() => {
     if (!sel.rangeCount || sel.isCollapsed || !String(sel).trim() || !viewer.contains(sel.anchorNode)) { closeSelBar(); return; }
     if (tool && ['highlight', 'underline', 'strike'].includes(tool.kind)) { if (canEdit()) selectionMarks(tool.kind, tool.color); return; }
     if (tool) return;
-    const r = sel.getRangeAt(0).getBoundingClientRect();
+    const rs = selRects(), nr = sel.getRangeAt(0).getBoundingClientRect();
+    const r = rs.length ? { left: Math.min(...rs.map(x => x.left)), top: Math.min(...rs.map(x => x.top)), bottom: Math.max(...rs.map(x => x.top + x.height)), width: Math.max(...rs.map(x => x.left + x.width)) - Math.min(...rs.map(x => x.left)) } : nr;
     selbar.hidden = false;
     selbar.style.left = clamp(r.left + r.width / 2 - selbar.offsetWidth / 2, 8, innerWidth - selbar.offsetWidth - 8) + 'px';
     selbar.style.top = (r.top - selbar.offsetHeight - 8 < 60 ? r.bottom + 8 : r.top - selbar.offsetHeight - 8) + 'px';
@@ -370,6 +498,29 @@ const Annot = (() => {
   $('#editBtn').onclick = () => setEdit(!editMode);
   const FONT_FOR = ff => /mono|courier/i.test(ff || '') ? 'Courier New' : /serif/i.test(ff || '') && !/sans/i.test(ff || '') ? 'Times New Roman' : 'Arial';
   // the colors under a box of the rendered page: darkest pixel = the text, the most common edge color = the background
+  // The page's own color around a box: a thin ring just outside it (inside is what's being hidden), most common color wins,
+  // averaged within that color so the box matches exactly. White when the page isn't drawn yet.
+  function colorAround(pg, b) {
+    const cv = pg.canvas; if (!cv) return '#ffffff';
+    const k = cv.width / pg.w, ctx = cv.getContext('2d', { willReadFrequently: true }), ring = Math.max(2, Math.round(3 * k)), gap = Math.max(1, Math.round(1.5 * k));
+    const X0 = Math.floor(b.x * k) - gap - ring, Y0 = Math.floor(b.y * k) - gap - ring, X1 = Math.ceil((b.x + b.w) * k) + gap + ring, Y1 = Math.ceil((b.y + b.h) * k) + gap + ring;
+    const buckets = new Map();
+    const take = (x, y, w, h) => {
+      x = Math.max(0, x); y = Math.max(0, y); w = Math.min(cv.width - x, w); h = Math.min(cv.height - y, h); if (w < 1 || h < 1) return;
+      const d = ctx.getImageData(x, y, w, h).data;
+      for (let i = 0; i < d.length; i += 4) {
+        const key = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | (d[i + 2] >> 3);
+        const e = buckets.get(key) || [0, 0, 0, 0]; e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2]; buckets.set(key, e);
+      }
+    };
+    take(X0, Y0, X1 - X0, ring); take(X0, Y1 - ring, X1 - X0, ring);                    // top and bottom strips
+    take(X0, Y0 + ring, ring, Y1 - Y0 - 2 * ring); take(X1 - ring, Y0 + ring, ring, Y1 - Y0 - 2 * ring);   // left and right
+    let best = null; for (const e of buckets.values()) if (!best || e[0] > best[0]) best = e;
+    if (!best) return '#ffffff';
+    const c = [best[1], best[2], best[3]].map(v => Math.round(v / best[0]));
+    if (c.every(v => v >= 250)) return '#ffffff';
+    return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+  }
   function sampleColors(pg, b) {
     const cv = pg.canvas; if (!cv) return { ink: '#111111', bg: '#ffffff' };
     const k = cv.width / pg.w, ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -441,5 +592,5 @@ const Annot = (() => {
     return false;
   }
   const active = () => !!tool || editMode || performance.now() - consumedAt < 800;
-  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, selectionMarks, get tool() { return tool; }, get editMode() { return editMode; } };
+  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
 })();

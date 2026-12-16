@@ -111,12 +111,19 @@ const Split = (() => {
       e.dataTransfer.setData(TAB_MIME, String(tabs.indexOf(t))); e.dataTransfer.effectAllowed = 'move';
       document.body.classList.add('tabdragging');
     });
-    el.addEventListener('dragend', () => { document.body.classList.remove('tabdragging'); zone.hidden = true; });
+    el.addEventListener('dragend', e => {
+      document.body.classList.remove('tabdragging'); zone.hidden = true;
+      // dropped outside the window → the document gets a window of its own
+      const out = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
+      if (desk?.newWindow && e.dataTransfer.dropEffect === 'none' && out) moveToNewWindow(t, { x: e.screenX, y: e.screenY });
+    });
     el.addEventListener('contextmenu', e => {
       e.preventDefault();
       const entries = [];
       if (isSplit(t)) entries.push({ label: 'Close Side View', icon: 'x', action: () => close(t) }, { label: 'Edit Here', icon: 'edit', action: () => activateTab(t) });
       else if (t !== activeTab || onHome()) entries.push({ label: 'View Side by Side', icon: 'compare', action: () => { if (onHome()) toast('Open a document first, then add this one beside it.'); else open(t); } });
+      if (desk?.newWindow) entries.push({ label: 'Move to New Window', icon: 'open', action: () => moveToNewWindow(t) });
+      if (desk?.newWindow && tabs.length > 1) entries.push({ label: `Split All into Windows (${tabs.length})`, icon: 'grid', action: splitAllWindows });
       entries.push({ label: 'Close Document', icon: 'x', action: () => closeTab(t) });
       Tools.showMenu(el, entries);
     });

@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('desktop', {
     onChange: cb => ipcRenderer.on('recents-changed', () => cb()),
   },
   theme: { get: () => ipcRenderer.invoke('theme-get'), set: t => ipcRenderer.invoke('theme-set', t) },
+  newWindow: (doc, at) => ipcRenderer.invoke('new-window', doc, at),
+  setBounds: b => ipcRenderer.invoke('win-bounds', b),
   printers: () => ipcRenderer.invoke('printers'),
   printPages: (pages, o) => ipcRenderer.invoke('print-pages', pages, o),
   setDirty: v => ipcRenderer.send('set-dirty', v),
