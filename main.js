@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, net, systemPreferences } = require('electron');
 const fs = require('fs/promises');
 const fss = require('fs');
 const path = require('path');
@@ -109,9 +109,60 @@ app.on('before-quit', () => { quitting = true; });
 // hidden: prepare a window in the background (after the user closes the last one on macOS),
 // so the next PDF opened from Finder or a Dock click shows up instantly.
 // open: a document to show in the new window (moved from another window); bounds: where to put it
-function createWindow({ hidden = false, open = null, bounds = null } = {}) {
+/* Window motion: a new window fades in while gliding into place; a window that empties fades out drifting toward the
+   window its documents went to. Position and opacity only while gliding (no resizing each frame, which would make the page
+   re-layout); a window changing size moves there in one quick ease. Skipped when the system asks for reduced motion. */
+const reducedMotion = () => { try { return !!systemPreferences.getAnimationSettings?.().prefersReducedMotion; } catch { return false; } };
+const easeOut = t => 1 - Math.pow(1 - t, 3), easeIn = t => t * t * t;
+function glide(w, from, to, { ms = 220, fade = 'in', ease = easeOut, size = false } = {}) {
+  return new Promise(res => {
+    if (w.isDestroyed()) return res();
+    if (reducedMotion()) { w.setBounds(to); w.setOpacity(fade === 'out' ? 0 : 1); return res(); }
+    const t0 = Date.now();
+    const step = () => {
+      if (w.isDestroyed()) return res();
+      const k = Math.min(1, (Date.now() - t0) / ms), e = ease(k), L = (a, b) => Math.round(a + (b - a) * e);
+      const b = { x: L(from.x, to.x), y: L(from.y, to.y), width: size ? L(from.width, to.width) : to.width, height: size ? L(from.height, to.height) : to.height };
+      w.setBounds(b);
+      if (fade === 'in') w.setOpacity(Math.min(1, e * 1.4)); else if (fade === 'out') w.setOpacity(1 - e);
+      if (k < 1) setTimeout(step, 10); else res();
+    };
+    step();
+  });
+}
+// where a new window comes from: the point it was dropped (it settles from a little above), or the window it split from
+function startRect(to, anim) {
+  if (anim?.from) { const f = anim.from; return { x: Math.round(f.x + f.width / 2 - to.width / 2), y: Math.round(f.y + f.height / 2 - to.height / 2), width: to.width, height: to.height }; }
+  return { x: to.x, y: to.y - 18, width: to.width, height: to.height };
+}
+// The window stays invisible until its first page is drawn, so the fade and glide run on a finished picture
+// (moving and drawing at the same time is what made the first split stutter).
+function waitShown(w, ms) {
+  return new Promise(res => {
+    const done = () => { clearTimeout(t); ipcMain.removeListener('doc-shown', on); res(); };
+    const on = e => { if (BrowserWindow.fromWebContents(e.sender) === w) done(); };
+    const t = setTimeout(done, ms);
+    ipcMain.on('doc-shown', on);
+  });
+}
+async function showAnimated(w, bounds, anim, wait = 900) {
+  const quiet = reducedMotion();
+  w.setOpacity(0); w.setBounds(quiet ? bounds : startRect(bounds, anim)); w.showInactive();
+  await waitShown(w, wait);
+  if (w.isDestroyed()) return;
+  w.focus();
+  if (quiet) { w.setOpacity(1); return; }
+  glide(w, startRect(bounds, anim), bounds, { ms: anim?.from ? 260 : 180 });
+}
+// A spare window, loaded and hidden, so a document moved to a new window appears at once (made while 2+ documents are open).
+let spares = [];
+function prepareSpare(count = 1) {
+  spares = spares.filter(w => !w.isDestroyed());
+  while (!quitting && spares.length < Math.min(count, 6)) spares.push(createWindow({ hidden: true, isSpare: true }));
+}
+function createWindow({ hidden = false, open = null, bounds = null, isSpare = false, anim = null } = {}) {
   const w = new BrowserWindow({
-    width: 1320, height: 880, minWidth: 560, minHeight: 420, ...(bounds || {}),
+    width: 1320, height: 880, minWidth: 420, minHeight: 360, ...(bounds || {}),
     title: APP_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7',
     show: false,
@@ -120,12 +171,13 @@ function createWindow({ hidden = false, open = null, bounds = null } = {}) {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+      backgroundThrottling: !isSpare,           // a hidden spare still has to finish loading
     },
   });
-  Object.assign(w, { epdf: true, ready: false, dirty: false, allow: false, pendingOpen: open });
-  if (!win || !hidden) win = w;
+  Object.assign(w, { epdf: true, ready: false, dirty: false, allow: false, pendingOpen: open, isSpare });
+  if (!isSpare && (!win || !hidden)) win = w;
   w.on('focus', () => { win = w; });
-  w.once('ready-to-show', () => { if (!hidden) w.show(); });
+  w.once('ready-to-show', () => { if (hidden) return; if (anim && bounds) showAnimated(w, bounds, anim, 2500); else w.show(); });
   const fsv = v => () => w.isDestroyed() || w.webContents.send('fullscreen', v);   // traffic lights disappear in full screen
   w.on('enter-full-screen', fsv(true)); w.on('leave-full-screen', fsv(false));
   w.loadFile(path.join(__dirname, 'app', 'index.html'));
@@ -145,8 +197,15 @@ function createWindow({ hidden = false, open = null, bounds = null } = {}) {
     if (choice === 0) { w.allow = true; w.dirty = false; quitting ? app.quit() : w.close(); } else quitting = false;
   });
   w.on('closed', () => {
-    if (win === w) win = allWins().find(x => x !== w && x.isVisible()) || allWins().find(x => x !== w) || null;
-    if (isMac && !quitting && !win) setTimeout(() => { if (!win && !quitting) createWindow({ hidden: true }); }, 400);
+    if (spares.includes(w)) { spares = spares.filter(x => x !== w); return; }
+    const rest = allWins().filter(x => x !== w && !x.isSpare);
+    if (win === w) win = rest.find(x => x.isVisible()) || rest[0] || null;
+    if (!isMac && !quitting && !rest.some(x => x.isVisible())) { app.quit(); return; }    // the spare alone doesn't keep the app open
+    if (isMac && !quitting && !win) {
+      const sp = spares.find(x => !x.isDestroyed());
+      if (sp) { win = sp; sp.isSpare = false; spares = spares.filter(x => x !== sp); }   // it becomes the prepared window
+      else setTimeout(() => { if (!win && !quitting) createWindow({ hidden: true }); }, 400);
+    }
   });
   return w;
 }
@@ -155,7 +214,9 @@ function createWindow({ hidden = false, open = null, bounds = null } = {}) {
 ipcMain.on('renderer-ready', e => {
   const w = winOf(e); if (!w) return;
   w.ready = true;
+  if (w.pendingPreview) { w.webContents.send('tear-preview', w.pendingPreview); w.pendingPreview = null; }
   if (w.pendingOpen) { const f = w.pendingOpen; w.pendingOpen = null; w.webContents.send('open-file', f); }
+  if (w.pendingGiveAll) { const to = w.pendingGiveAll; w.pendingGiveAll = null; setTimeout(() => w.isDestroyed() || w.webContents.send('give-all', to), 600); }
   if (w === win) pendingFiles.splice(0).forEach(sendFile);
 });
 ipcMain.on('set-dirty', (e, v) => { const w = winOf(e); if (!w) return; w.dirty = !!v; if (isMac) w.setDocumentEdited(w.dirty); });
@@ -167,7 +228,11 @@ ipcMain.on('close-answer', (e, ok) => {
 });
 const roundB = b => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
 // "Split All into Windows": the window that asked takes its own place in the grid
-ipcMain.handle('win-bounds', (e, b) => { const w = winOf(e); if (!w || !b) return; if (w.isFullScreen()) w.setFullScreen(false); if (w.isMaximized()) w.unmaximize(); w.setBounds(roundB(b)); });
+ipcMain.handle('win-bounds', async (e, b) => {
+  const w = winOf(e); if (!w || !b) return;
+  if (w.isFullScreen()) w.setFullScreen(false); if (w.isMaximized()) w.unmaximize();
+  await glide(w, w.getBounds(), roundB(b), { ms: 240, fade: null, size: true });      // the window eases into its tile
+});
 // a document dragged out of its window (or "Move to New Window"): it opens in a window of its own
 ipcMain.handle('new-window', (e, doc, at) => {
   const from = winOf(e), b = from?.getBounds() || { width: 1320, height: 880 };
@@ -176,9 +241,155 @@ ipcMain.handle('new-window', (e, doc, at) => {
     : at && Number.isFinite(at.x) ? { x: Math.round(at.x - 120), y: Math.round(at.y - 20), width, height }
     : { x: (b.x ?? 0) + 40, y: (b.y ?? 0) + 40, width, height };
   if (doc?.path) openedPaths.add(doc.path);
-  createWindow({ open: doc, bounds });
+  const anim = at?.bounds && at.fromSource ? { from: b } : null;       // Split All: windows fly out of this one
+  const w = spares.find(x => !x.isDestroyed() && x.ready);
+  if (w) {                                              // a spare is loaded already: show it with the document at once
+    spares = spares.filter(x => x !== w); w.isSpare = false; w.webContents.setBackgroundThrottling(true);
+    w.webContents.send('open-file', doc); showAnimated(w, bounds, anim); win = w;
+  } else createWindow({ open: doc, bounds, anim: anim || {} });
+  setTimeout(() => prepareSpare(1), 1200);
   return true;
 });
+/* Tearing a tab off (like Chrome): as soon as the dragged tab leaves the window, a window with that document appears under
+   the pointer and follows it; releasing leaves it there. Released over another EverythingPDF window, the document moves into
+   that window instead. The pointer stays with the original window the whole time (its events arrive even outside it), so
+   the system never plays its "drop failed" slide-back. */
+let tear = null;            // { w, src, hover, grab, loop, self }
+const inside = (b, x, y) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
+const windowAt = (x, y, except) => allWins().find(w => !except.includes(w) && !w.isSpare && w.isVisible() && inside(w.getBounds(), x, y));
+// The moving window follows the cursor straight from the system. Each step is paced by the screen's refresh: the original
+// window's page sends a tick every frame it draws (requestAnimationFrame), so the window moves once per refresh, evenly,
+// like Chrome. A timer covers the gaps if ticks stop. Other windows' positions are read once, not on every step.
+function followCursor(t) {
+  const { screen } = require('electron');
+  t.t0 = Date.now(); t.op = -1; t.lx = null;
+  t.others = allWins().filter(w => w !== t.w && w !== t.src && !w.isSpare && w.isVisible()).map(w => ({ w, b: w.getBounds() }));
+  t.tick = () => {
+    if (tear !== t || t.w.isDestroyed()) return;
+    const p = screen.getCursorScreenPoint();
+    if (p.x !== t.lx || p.y !== t.ly) {
+      t.lx = p.x; t.ly = p.y;
+      t.w.setPosition(Math.round(p.x - t.grab.dx), Math.round(p.y - t.grab.dy));
+      const h = t.others.find(o => inside(o.b, p.x, p.y))?.w || null;
+      if (h !== t.hover) { if (t.hover && !t.hover.isDestroyed()) t.hover.webContents.send('drag-hover', false); if (h) h.webContents.send('drag-hover', true); t.hover = h; }
+    }
+    // fades in over ~130 ms after tearing off; faint while over another window or the side-by-side zone
+    let op = t.self || reducedMotion() ? 1 : easeOut(Math.min(1, (Date.now() - t.t0) / 130));
+    if (t.hover || t.dim) op = Math.min(op, 0.4);
+    if (op > 0.995) op = 1;
+    if (t.shown && (Math.abs(op - t.op) > 0.01 || (op === 1 && t.op !== 1))) { t.w.setOpacity(op); t.op = op; }
+  };
+  t.loop = setInterval(() => { if (Date.now() - (t.lastTick || 0) > 34) t.tick(); }, 8);
+}
+ipcMain.on('tear-tick', () => { const t = tear; if (t?.tick) { t.lastTick = Date.now(); t.tick(); } });
+// a torn-off window that wasn't kept goes back to being the waiting spare (emptied), so the next tear-off is instant again
+function recycle(w) {
+  if (!w || w.isDestroyed()) return;
+  w.hide(); w.setOpacity(1); w.setIgnoreMouseEvents(false);
+  w.isSpare = true; w.dirty = false; w.webContents.setBackgroundThrottling(false);
+  w.webContents.send('reset-spare');
+  spares = spares.filter(x => !x.isDestroyed()); if (!spares.includes(w)) spares.unshift(w);
+  while (spares.length > 2) { const x = spares.pop(); x.allow = true; x.destroy(); }
+}
+function endTear(t) { clearInterval(t.loop); if (t.hover && !t.hover.isDestroyed()) t.hover.webContents.send('drag-hover', false); }
+// As soon as a tab starts moving, a hidden spare opens that document in the background (with a snapshot of the page as a
+// stand-in), so a tear-off shows a finished window the instant it happens. Not torn off → the spare is emptied and kept.
+const preps = new Map();      // source window id → { w }
+function takeSpare(doc, bounds) {
+  let w = spares.find(x => !x.isDestroyed() && x.ready);
+  if (w) { spares = spares.filter(x => x !== w); w.isSpare = false; w.webContents.send('open-file', doc); }
+  else w = createWindow({ hidden: true, open: doc, bounds });
+  return w;
+}
+ipcMain.handle('tear-prepare', (e, doc, preview) => {
+  const src = winOf(e); if (!src || preps.has(src.id)) return false;
+  if (doc?.path) openedPaths.add(doc.path);
+  const w = takeSpare(doc, null);
+  const b = src.getBounds(); if (!w.isVisible()) w.setSize(Math.max(760, Math.round(b.width * 0.8)), Math.max(520, Math.round(b.height * 0.9)));   // opens at the size it will have
+  if (preview) { if (w.ready) w.webContents.send('tear-preview', preview); else w.pendingPreview = preview; }
+  preps.set(src.id, { w });
+  setTimeout(() => prepareSpare(1), 1500);
+  return true;
+});
+ipcMain.on('tear-unprepare', e => { const src = winOf(e); const p = src && preps.get(src.id); if (!p) return; preps.delete(src.id); if (tear?.w !== p.w) recycle(p.w); });
+// grab: where the pointer holds the new window (over its own tab, like Chrome)
+ipcMain.handle('tear-start', (e, doc, at, grab) => {
+  const src = winOf(e); if (!src || tear) return false;
+  const b = src.getBounds(), width = Math.max(760, Math.round(b.width * 0.8)), height = Math.max(520, Math.round(b.height * 0.9));
+  const g = { dx: grab?.dx ?? 300, dy: grab?.dy ?? 24 };
+  const bounds = { x: Math.round(at.x - g.dx), y: Math.round(at.y - g.dy), width, height };
+  const p = preps.get(src.id); preps.delete(src.id);
+  let w = p?.w && !p.w.isDestroyed() ? p.w : null;
+  if (!w) { if (doc?.path) openedPaths.add(doc.path); w = takeSpare(doc, bounds); }
+  w.webContents.setBackgroundThrottling(true);
+  w.setBounds(bounds); w.setIgnoreMouseEvents(true); w.setOpacity(0.01); w.showInactive();    // fades in from here, the page (or its snapshot) already inside
+  const t = tear = { w, src, hover: null, grab: g, shown: true };
+  followCursor(t);
+  setTimeout(() => prepareSpare(1), 1200);
+  return true;
+});
+// a window's only tab: the window itself moves with the pointer (Chrome does the same)
+ipcMain.handle('drag-window', (e, grab) => {
+  const src = winOf(e); if (!src || tear) return false;
+  const t = tear = { w: src, src: null, hover: null, grab, shown: true, self: true };
+  followCursor(t);
+  return true;
+});
+ipcMain.on('tear-dim', (_e, on) => { if (tear) { tear.dim = !!on; tear.tick?.(); } });
+// released: { window: true } it stays where it is · { to: id } the document goes into the window under the pointer
+ipcMain.handle('tear-end', (_e, at) => {
+  const t = tear; tear = null; if (!t) return null;
+  endTear(t);
+  const target = windowAt(at.x, at.y, [t.w, t.src].filter(Boolean));
+  if (t.self) { t.w.setOpacity(1); return target ? { to: target.id } : { window: true }; }
+  t.w.setOpacity(1);
+  if (target || t.w.isDestroyed()) { recycle(t.w); target?.focus(); return target ? { to: target.id } : null; }
+  t.w.setIgnoreMouseEvents(false); t.w.setOpacity(1); t.w.focus(); win = t.w;
+  return { window: true };
+});
+ipcMain.on('tear-cancel', () => {
+  const t = tear; tear = null; if (!t) return;
+  endTear(t);
+  if (t.self) { t.w.setOpacity(1); return; }
+  if (reducedMotion() || t.w.isDestroyed()) return recycle(t.w);
+  const w = t.w, o0 = Math.max(0.05, t.op > 0 ? t.op : 1), t0 = Date.now();
+  const fade = setInterval(() => {
+    if (w.isDestroyed()) return clearInterval(fade);
+    const k = Math.min(1, (Date.now() - t0) / 90);
+    w.setOpacity(o0 * (1 - easeIn(k)));
+    if (k >= 1) { clearInterval(fade); recycle(w); }
+  }, 8);
+});
+
+// Tabs between windows: the window a tab is dropped on asks the window it came from to hand it over.
+ipcMain.handle('win-id', e => winOf(e)?.id ?? null);
+ipcMain.handle('pull-tab', (e, fromId, i, name) => {
+  const src = BrowserWindow.fromId(+fromId), to = winOf(e);
+  if (!src || src.isDestroyed() || !to || src === to) return false;
+  src.webContents.send('give-tab', i, name, to.id); to.focus();
+  return true;
+});
+ipcMain.on('hand-tab', (_e, toId, doc) => {
+  const to = BrowserWindow.fromId(+toId); if (!to || to.isDestroyed()) return;
+  if (doc?.path) openedPaths.add(doc.path);
+  to.webContents.send('open-file', doc);
+});
+ipcMain.handle('merge-all', e => {
+  const to = winOf(e); let n = 0;
+  for (const w of allWins()) if (w !== to && !w.isSpare && w.isVisible()) { if (w.ready) w.webContents.send('give-all', to.id); else w.pendingGiveAll = to.id; n++; }   // a window still opening gets it once ready
+  return n;
+});
+// an emptied window leaves: fades out, drifting toward the window that took its documents (if given)
+ipcMain.on('close-me', async (e, toId) => {
+  const w = winOf(e); if (!w || w.isDestroyed()) return;
+  const to = toId ? BrowserWindow.fromId(+toId) : null, b = w.getBounds();
+  let end = { ...b, y: b.y + 14 };
+  if (to && !to.isDestroyed()) { const t = to.getBounds(); end = { ...b, x: Math.round(b.x + (t.x + t.width / 2 - b.x - b.width / 2) * 0.35), y: Math.round(b.y + (t.y + t.height / 2 - b.y - b.height / 2) * 0.35) }; }
+  await glide(w, b, end, { ms: 200, fade: 'out', ease: easeIn });
+  if (!w.isDestroyed()) { w.allow = true; w.close(); }
+});
+ipcMain.handle('window-count', () => allWins().filter(w => !w.isSpare && w.isVisible()).length);
+ipcMain.on('prepare-window', (_e, n = 1) => setTimeout(() => prepareSpare(n), n > 1 ? 0 : 800));
 
 ipcMain.handle('open-pdf', async () => {
   const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || win, {
@@ -601,6 +812,7 @@ app.whenReady().then(() => {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion(), copyright: 'Sign and edit PDFs on your computer, offline.' });
   buildMenu();
   createWindow();
+  setTimeout(() => prepareSpare(1), 4000);     // ready before the first split, so it's as quick as the next ones
   app.on('activate', () => showWindow());
   if (app.isPackaged || process.env.EPDF_UPDATE_TEST) {
     setTimeout(() => checkForUpdates(false), 8000);

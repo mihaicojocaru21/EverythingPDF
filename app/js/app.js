@@ -352,6 +352,7 @@ async function activateTab(t, fresh = false) {
   if (Split.isSplit(t)) Split.swapped(t, prev);
 }
 function renderTabs() {
+  if (tabs.length > 0 && desk?.prepareWindow && !renderTabs.spare) { renderTabs.spare = true; desk.prepareWindow(); }   // so a move to a new window is instant
   const bar = $('#tabs'); bar.innerHTML = '';
   bar.hidden = !tabs.length;
   if (!tabs.length) return;
@@ -367,6 +368,7 @@ function renderTabs() {
     el.append(name, dot, x);
     el.onclick = () => activateTab(t);
     el.onauxclick = e => { if (e.button === 1) closeTab(t); };
+    if (t.arrived) { el.classList.add('arrive'); delete t.arrived; }
     if (typeof Split !== 'undefined') { Split.dragTab(el, t); if (Split.isSplit(t)) { el.classList.add('insplit'); el.title += ' — shown side by side'; } }
     bar.append(el);
   }
@@ -392,28 +394,74 @@ async function closeTab(t, force = false) {
   renderTabs();
 }
 // Move a document to a window of its own (dragged out of the window, or "Move to New Window"); at: screen point
-async function moveToNewWindow(t, at) {
-  if (!desk?.newWindow || !t) return;
+// everything another window needs to carry on with a document, unsaved work included
+async function tabPayload(t) {
   if (t === activeTab) { const ed = document.activeElement; if (ed?.isContentEditable) { ed.blur(); await nextFrame(); } stashActive(); }
-  const doc = {
+  return {
     name: t.name, path: t.path && !t.path.startsWith('mem:') ? t.path : null, bytes: t.bytes, isNew: t.isNew,
     moved: { items: t.items, form: [...(t.form || new Map())], protect: t.protect, saveMode: t.saveMode, dirty: tabDirty(t) },
   };
-  await desk.newWindow(doc, at);
+}
+// the tab shrinks and fades out of the bar before the document leaves this window
+const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tabLeaves(t) {
+  const el = [...document.querySelectorAll('.dtab')][tabs.indexOf(t)];
+  if (!el || quiet()) return Promise.resolve();
+  const w = el.getBoundingClientRect().width;
+  return el.animate([{ opacity: 1, maxWidth: w + 'px', minWidth: '0px' }, { opacity: 0, maxWidth: '0px', minWidth: '0px', paddingLeft: '0px', paddingRight: '0px', marginLeft: '-4px' }],
+    { duration: 170, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).finished.catch(() => {});
+}
+async function moveToNewWindow(t, at) {
+  if (!desk?.newWindow || !t) return;
+  const doc = await tabPayload(t);
+  await Promise.all([desk.newWindow(doc, at), tabLeaves(t)]);
   await closeTab(t, true);
+  closeIfEmpty();
+}
+// a window left with no documents (after its tabs moved elsewhere) closes, as long as another window stays open
+async function closeIfEmpty(toId) {
+  if (tabs.length || !desk?.closeMe) return;
+  if ((await desk.windowCount()) > 1) desk.closeMe(toId);
+}
+let myWinId = null, spareGen = 0;     // spareGen: bumped when this window is emptied back into a spare
+if (desk?.windowId) {
+  desk.windowId().then(id => { myWinId = id; });
+  // another window took one of our tabs (dragged onto it) or asked for all of them (Merge All Windows)
+  desk.onGiveTab(async (i, name, to) => {
+    const t = tabs[i]?.name === name ? tabs[i] : tabs.find(x => x.name === name); if (!t) return;
+    const doc = await tabPayload(t); desk.handTab(to, doc); await tabLeaves(t); await closeTab(t, true); closeIfEmpty(to);
+  });
+  // a tab is being pulled toward this (hidden) window: show its first page right away, until the real one is drawn
+  desk.onTearPreview?.(p => {
+    if (state.doc || !p?.src) return;
+    showEditor(true);
+    $('#pages').innerHTML = `<div class="page tearprev" style="aspect-ratio:${p.w}/${p.h};width:min(calc(100% - 64px),${Math.round(p.w * 1.5)}px)"><img alt="" src="${p.src}"></div>`;
+  });
+  // this window was a torn-off tab that snapped back: empty it and wait as the spare
+  desk.onResetSpare?.(async () => { spareGen++; if (!state.doc) $('#pages').innerHTML = ''; for (const t of [...tabs]) await closeTab(t, true); if (!tabs.length) { showEditor(false); document.title = 'EverythingPDF'; } });
+  desk.onGiveAll(async to => {
+    for (const t of [...tabs]) { desk.handTab(to, await tabPayload(t)); await closeTab(t, true); }
+    desk.closeMe(to);
+  });
+}
+async function mergeAllWindows() {
+  const n = await desk.mergeAll();
+  if (!n) toast('There are no other windows to bring back.');
 }
 // Every open document in a window of its own, arranged in a grid on this screen (this window keeps the one in view).
-async function splitAllWindows() {
+const splitGrid = (n, layout) => layout === 'stack' ? { cols: 1, rows: n } : layout === 'grid' ? { cols: Math.ceil(Math.sqrt(n)), rows: Math.ceil(n / Math.ceil(Math.sqrt(n))) } : { cols: n, rows: 1 };
+async function splitAllWindows(layout) {
   if (!desk?.newWindow || tabs.length < 2) return;
+  if (!layout) return Split.splitDialog();
   const keep = !onHome() && activeTab ? activeTab : tabs[0];
-  const n = tabs.length, cols = n <= 3 ? n : Math.ceil(n / 2), rows = n <= 3 ? 1 : 2;
+  const n = tabs.length, { cols, rows } = splitGrid(n, layout);
   const A = { x: screen.availLeft ?? 0, y: screen.availTop ?? 0, w: screen.availWidth, h: screen.availHeight };
   const cell = k => ({ x: A.x + (k % cols) * A.w / cols, y: A.y + Math.floor(k / cols) * A.h / rows, width: A.w / cols, height: A.h / rows });
-  await desk.setBounds(cell(0));
   if (keep !== activeTab || onHome()) await activateTab(keep);
-  setTimeout(() => { if (state.pages.length && !onHome()) setScale(fitScale(false)); }, 300);   // fit the page to the smaller window
   const others = tabs.filter(t => t !== keep);
-  for (let k = 0; k < others.length; k++) await moveToNewWindow(others[k], { bounds: cell(k + 1) });
+  for (let k = 0; k < others.length; k++) await moveToNewWindow(others[k], { bounds: cell(k + 1), fromSource: true });
+  await desk.setBounds(cell(0));
+  setTimeout(() => { if (state.pages.length && !onHome()) setScale(fitScale(false)); }, 60);   // fit the page to the smaller window
 }
 function cycleTab(step) {
   if (!tabs.length) return;
@@ -456,7 +504,10 @@ async function openDocument(f) {
   await activateTab(t, true);
   if (t !== activeTab) return;
   if (f.moved) {                                        // moved here from another window, with its unsaved work
-    const m = f.moved;
+    const m = f.moved; t.arrived = true;
+    // tell the main process when the first page is on screen: a new window fades in only then
+    (function shown(k = 0) { if (state.pages[0]?.canvas || k > 60) desk?.docShown?.(); else requestAnimationFrame(() => shown(k + 1)); })();
+    if (!quiet() && !f.newWindow) $('#pages').animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0,0,.2,1)' });
     state.items = m.items || []; state.form = new Map(m.form || []); state.protect = m.protect || null; state.saveMode = m.saveMode || null;
     uid = Math.max(uid, ...state.items.map(i => +i.id || 0));
     if (m.dirty) { state.version = Math.max(state.version, 1); state.savedVersion = 0; }
@@ -526,7 +577,10 @@ async function setupPages(id, keepView) {
   const n = state.doc.numPages;
   const pages = await Promise.all(Array.from({ length: n }, (_, i) => state.doc.getPage(i + 1)));
   if (id !== state.loadId) return;
-  const box = $('#pages'); box.innerHTML = '';
+  const box = $('#pages');
+  const prev = box.querySelector('.tearprev');           // a torn-off tab's snapshot stays on top until page 1 is drawn
+  if (prev) { prev.classList.add('floating'); viewer.append(prev); }
+  box.innerHTML = '';
   state.pages = pages.map((page, i) => {
     const base = page.getViewport({ scale: 1 });
     const el = document.createElement('div'); el.className = 'page'; el.dataset.i = i;
@@ -580,6 +634,7 @@ async function renderPage(p) {
   p.task = null;
   if (p.canvas) { p.canvas.width = 0; p.canvas.remove(); }
   p.canvas = cv; p.el.prepend(cv); p.renderedScale = scale;
+  if (p === state.pages[0]) viewer.querySelector('.tearprev.floating')?.remove();
   cacheTextSizes(p);
   renderTextLayer(p);
   Nav.decorate(p);
@@ -1660,7 +1715,13 @@ if (!desk) window.addEventListener('beforeunload', e => { if (anyDirty()) { e.pr
 
 function init() {               // called by tools.js once everything is loaded
   if (desk) {
-    desk.onOpenFile(f => openDocument(f));
+    desk.onOpenFile(f => {
+      const g = spareGen;
+      openDocument(f).then(() => {                       // arrived after this window was emptied (a tab that snapped back quickly): drop it
+        if (g === spareGen || !f.moved) return;
+        const t = tabs.find(x => x.name === f.name); if (t) closeTab(t, true).then(() => { if (!tabs.length) showEditor(false); });
+      });
+    });
     desk.onMenu(runCommand);
     desk.recents.onChange(() => { if ($('#editor').hidden && ['recent', 'starred'].includes(state.view)) refreshHome(); });
     desk.ready();

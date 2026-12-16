@@ -782,3 +782,66 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 #toolbar{overflow-x:auto;scrollbar-width:none}
 #toolbar::-webkit-scrollbar{display:none}
 @media (max-width:900px){ #toolbar .vsep{display:none} #toolbar .tbtn .caret{display:none} }
+
+/* ---------- moving documents to windows ---------- */
+.dragcard{position:fixed;left:-2000px;top:0;display:flex;align-items:center;gap:12px;padding:10px 14px 10px 10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);width:330px;color:var(--ink);z-index:100}
+.dcwin{flex:none;width:92px;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--viewer)}
+.dcbar{height:12px;display:flex;align-items:center;gap:3px;padding:0 4px;background:var(--surface-2)}
+.dcbar i{width:4px;height:4px;border-radius:50%;background:var(--muted);opacity:.6}
+.dcbar span{display:none}
+.dcpage{height:84px;display:grid;place-items:center;padding:5px}
+.dcpage img{max-width:100%;max-height:100%;background:#fff;box-shadow:var(--page-shadow)}
+.dcpage svg.i{width:28px;height:28px;color:var(--danger)}
+.dchint{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dchint b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dchint small{font-size:11.5px;color:var(--muted);line-height:1.35}
+.splitcard{width:min(640px,calc(100vw - 40px));display:flex;flex-direction:column;gap:12px}
+.splitcard h3{margin:0}
+.splitcard .seg{max-width:360px}
+.splitscreen{display:grid;gap:6px;padding:6px;background:var(--viewer);border-radius:10px;border:1px solid var(--line);width:100%}
+.splittile{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:6px;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.splittile.here{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.stbar{flex:none;height:18px;display:flex;align-items:center;padding:0 6px;background:var(--surface-2);font-size:10.5px;color:var(--muted)}
+.stbar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.splittile.here .stbar{color:var(--accent);font-weight:600}
+.stpage{flex:1;min-height:0;display:grid;place-items:center;padding:6px}
+.stpage img{max-width:100%;max-height:100%;background:#fff;box-shadow:var(--page-shadow)}
+.stpage svg.i{width:24px;height:24px;color:var(--danger)}
+
+/* a tab from another window is over this one */
+.takezone{position:fixed;inset:8px;z-index:90;display:grid;place-items:center;background:var(--accent-soft);border:2px dashed var(--accent);border-radius:14px;pointer-events:none}
+.takezone > div{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--accent);font-size:15px}
+.takezone svg.i{width:34px;height:34px}
+.dtab.dropbefore{box-shadow:inset 3px 0 0 var(--accent)}
+.dtab.dropafter{box-shadow:inset -3px 0 0 var(--accent)}
+
+/* ---------- motion for tabs and side panels ---------- */
+@keyframes tabArrive{from{opacity:0;transform:translateY(-6px) scale(.94)}to{opacity:1;transform:none}}
+.dtab.arrive{animation:tabArrive .26s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes paneIn{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+.spane.enter{animation:paneIn .24s cubic-bezier(0,0,.2,1) both}
+@keyframes dropIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+.splitdrop:not([hidden]),.takezone:not([hidden]){animation:dropIn .14s ease-out both}
+@media (prefers-reduced-motion: reduce){ .dtab.arrive,.spane.enter,.splitdrop,.takezone{animation:none!important} }
+
+/* tab dragged inside the window: a card follows the pointer */
+.dragcard.follow{left:0;top:0;position:fixed;pointer-events:none;z-index:200;opacity:.96;transform:scale(.9);transform-origin:0 0;transition:opacity .12s}
+.dtab.tearing{opacity:.4}
+.tabdragging,.tabdragging *{cursor:grabbing!important}
+
+/* Chrome-like tab dragging: the dragged tab rides the pointer, the others glide aside; a torn-off tab folds away */
+.dtab.lifted{position:relative;z-index:3;background:var(--active);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.25);transition:none}
+.dtab.sliding{transition:transform .16s cubic-bezier(.2,.8,.3,1)}
+.dtab.detached{max-width:0!important;min-width:0!important;padding-left:0!important;padding-right:0!important;margin-left:-4px;opacity:0;overflow:hidden;
+  transition:max-width .16s cubic-bezier(.4,0,.2,1),padding .16s,margin .16s,opacity .1s}
+.dtab{transition:max-width .16s cubic-bezier(.4,0,.2,1),opacity .12s,background .12s,color .12s}
+@media (prefers-reduced-motion: reduce){ .dtab.sliding,.dtab.detached,.dtab{transition:none} }
+
+/* first page of a document arriving in a torn-off window, until the real page is drawn */
+#pages .tearprev{position:relative;margin:16px auto;height:auto;background:#fff}
+#pages .tearprev img{display:block;width:100%;height:100%}
+#viewer > .tearprev.floating{position:absolute;left:50%;top:24px;transform:translateX(-50%);margin:0;z-index:4;box-shadow:var(--page-shadow);pointer-events:none}
+
+/* picking a tab up: it rises a little, with a soft shadow and highlight that ease in */
+.dtab.lifted{transition:box-shadow .14s ease-out,background .14s ease-out,color .14s;box-shadow:0 6px 16px rgba(0,0,0,.28),0 1px 3px rgba(0,0,0,.2)}
+@media (prefers-reduced-motion: reduce){ .dtab.lifted{transition:none} }
