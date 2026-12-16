@@ -262,19 +262,20 @@ const windowAt = (x, y, except) => allWins().find(w => !except.includes(w) && !w
 // like Chrome. A timer covers the gaps if ticks stop. Other windows' positions are read once, not on every step.
 function followCursor(t) {
   const { screen } = require('electron');
-  t.t0 = Date.now(); t.op = -1; t.lx = null;
+  t.t0 = Date.now(); t.op = -1; t.lx = null; t.size = t.w.getBounds();
   t.others = allWins().filter(w => w !== t.w && w !== t.src && !w.isSpare && w.isVisible()).map(w => ({ w, b: w.getBounds() }));
   t.tick = () => {
     if (tear !== t || t.w.isDestroyed()) return;
     const p = screen.getCursorScreenPoint();
     if (p.x !== t.lx || p.y !== t.ly) {
       t.lx = p.x; t.ly = p.y;
-      t.w.setPosition(Math.round(p.x - t.grab.dx), Math.round(p.y - t.grab.dy));
+      const nx = Math.round(p.x - t.grab.dx), ny = Math.round(p.y - t.grab.dy);
+      if (isMac) t.w.setPosition(nx, ny); else t.w.setBounds({ x: nx, y: ny, width: t.size.width, height: t.size.height });
       const h = t.others.find(o => inside(o.b, p.x, p.y))?.w || null;
       if (h !== t.hover) { if (t.hover && !t.hover.isDestroyed()) t.hover.webContents.send('drag-hover', false); if (h) h.webContents.send('drag-hover', true); t.hover = h; }
     }
     // fades in over ~130 ms after tearing off; faint while over another window or the side-by-side zone
-    let op = t.self || reducedMotion() ? 1 : easeOut(Math.min(1, (Date.now() - t.t0) / 130));
+    let op = t.self || reducedMotion() || !isMac ? 1 : easeOut(Math.min(1, (Date.now() - t.t0) / 130));
     if (t.hover || t.dim) op = Math.min(op, 0.4);
     if (op > 0.995) op = 1;
     if (t.shown && (Math.abs(op - t.op) > 0.01 || (op === 1 && t.op !== 1))) { t.w.setOpacity(op); t.op = op; }
@@ -285,7 +286,7 @@ ipcMain.on('tear-tick', () => { const t = tear; if (t?.tick) { t.lastTick = Date
 // a torn-off window that wasn't kept goes back to being the waiting spare (emptied), so the next tear-off is instant again
 function recycle(w) {
   if (!w || w.isDestroyed()) return;
-  w.hide(); w.setOpacity(1); w.setIgnoreMouseEvents(false);
+  w.setAlwaysOnTop(false); w.hide(); w.setOpacity(1); w.setIgnoreMouseEvents(false);
   w.isSpare = true; w.dirty = false; w.webContents.setBackgroundThrottling(false);
   w.webContents.send('reset-spare');
   spares = spares.filter(x => !x.isDestroyed()); if (!spares.includes(w)) spares.unshift(w);
@@ -322,7 +323,8 @@ ipcMain.handle('tear-start', (e, doc, at, grab) => {
   let w = p?.w && !p.w.isDestroyed() ? p.w : null;
   if (!w) { if (doc?.path) openedPaths.add(doc.path); w = takeSpare(doc, bounds); }
   w.webContents.setBackgroundThrottling(true);
-  w.setBounds(bounds); w.setIgnoreMouseEvents(true); w.setOpacity(0.01); w.showInactive();    // fades in from here, the page (or its snapshot) already inside
+  w.setBounds(bounds); w.setIgnoreMouseEvents(true); w.setOpacity(isMac ? 0.01 : 1);
+  w.setAlwaysOnTop(true, isMac ? 'floating' : 'pop-up-menu'); w.showInactive(); w.moveTop();     // above the window it came from while carried
   const t = tear = { w, src, hover: null, grab: g, shown: true };
   followCursor(t);
   setTimeout(() => prepareSpare(1), 1200);
@@ -332,6 +334,7 @@ ipcMain.handle('tear-start', (e, doc, at, grab) => {
 ipcMain.handle('drag-window', (e, grab) => {
   const src = winOf(e); if (!src || tear) return false;
   const t = tear = { w: src, src: null, hover: null, grab, shown: true, self: true };
+  if (!isMac) { src.setAlwaysOnTop(true, 'pop-up-menu'); src.moveTop(); }
   followCursor(t);
   return true;
 });
@@ -341,17 +344,17 @@ ipcMain.handle('tear-end', (_e, at) => {
   const t = tear; tear = null; if (!t) return null;
   endTear(t);
   const target = windowAt(at.x, at.y, [t.w, t.src].filter(Boolean));
-  if (t.self) { t.w.setOpacity(1); return target ? { to: target.id } : { window: true }; }
+  if (t.self) { t.w.setOpacity(1); t.w.setAlwaysOnTop(false); return target ? { to: target.id } : { window: true }; }
   t.w.setOpacity(1);
   if (target || t.w.isDestroyed()) { recycle(t.w); target?.focus(); return target ? { to: target.id } : null; }
-  t.w.setIgnoreMouseEvents(false); t.w.setOpacity(1); t.w.focus(); win = t.w;
+  t.w.setIgnoreMouseEvents(false); t.w.setOpacity(1); t.w.setAlwaysOnTop(false); t.w.show(); t.w.moveTop(); t.w.focus(); win = t.w;
   return { window: true };
 });
 ipcMain.on('tear-cancel', () => {
   const t = tear; tear = null; if (!t) return;
   endTear(t);
-  if (t.self) { t.w.setOpacity(1); return; }
-  if (reducedMotion() || t.w.isDestroyed()) return recycle(t.w);
+  if (t.self) { t.w.setOpacity(1); t.w.setAlwaysOnTop(false); return; }
+  if (reducedMotion() || !isMac || t.w.isDestroyed()) return recycle(t.w);
   const w = t.w, o0 = Math.max(0.05, t.op > 0 ? t.op : 1), t0 = Date.now();
   const fade = setInterval(() => {
     if (w.isDestroyed()) return clearInterval(fade);
