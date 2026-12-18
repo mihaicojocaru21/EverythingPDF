@@ -776,6 +776,7 @@ function getUpdater() {
   updater = require('electron-updater').autoUpdater;
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = true;
+  updater.disableDifferentialDownload = true;     // releases carry no .blockmap files: always download the full installer
   updater.on('download-progress', p => { if (!dl?.cancelled) sendUpdate({ state: 'downloading', percent: Math.floor(p.percent || 0), got: p.transferred, total: p.total }); });
   updater.on('update-downloaded', () => { if (!dl?.cancelled) sendUpdate({ state: 'ready', version: updateInfo?.version }); });
   updater.on('error', e => { if (!dl?.cancelled) sendUpdate({ state: 'error', message: friendlyError(e) }); });

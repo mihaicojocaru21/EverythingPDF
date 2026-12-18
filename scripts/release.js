@@ -26,9 +26,14 @@ if (!onlyWin) run(['--mac', 'dmg', 'zip']);              // the zip is what inst
 // The release is uploaded as a draft, so installed apps can't see it half-uploaded; it goes public only now, with every file in place.
 const tag = `v${pkg.version}`;
 const assets = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--repo', `${repo.owner}/${repo.repo}`, '--json', 'assets'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } })).assets.map(a => a.name);
-const need = ['latest.yml', ...(onlyWin ? [] : ['latest-mac.yml']), `EverythingPDF-${pkg.version}-Windows-x64-Setup.exe`, ...(onlyWin ? [] : [`EverythingPDF-${pkg.version}-Mac.zip`])];
+const need = ['latest.yml', ...(onlyWin ? [] : ['latest-mac.yml']), `EverythingPDF-${pkg.version}-Windows-x64-Setup.exe`, ...(onlyWin ? [] : [`EverythingPDF-${pkg.version}-Mac.zip`, `EverythingPDF-${pkg.version}-Mac.dmg`])];
 const missing = need.filter(n => !assets.includes(n));
 if (missing.length) { console.error(`Not published: these files are missing from the draft: ${missing.join(', ')}`); process.exit(1); }
+// .blockmap files are only for partial downloads: the Mac updater always downloads the whole zip, and Windows falls back
+// to the full installer without one. Removed from the draft so the release lists only what people and updaters use.
+for (const a of assets.filter(n => n.endsWith('.blockmap'))) {
+  execFileSync('gh', ['release', 'delete-asset', tag, a, '--repo', `${repo.owner}/${repo.repo}`, '--yes'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
+}
 execFileSync('gh', ['release', 'edit', tag, '--repo', `${repo.owner}/${repo.repo}`, '--draft=false', '--latest'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 // Only the latest version is kept: older releases (and their tags) are removed from GitHub, and the local build folder is deleted.
 const gh = args => execFileSync('gh', args, { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } });
