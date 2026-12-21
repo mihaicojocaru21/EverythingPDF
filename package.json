@@ -1,7 +1,7 @@
 {
   "name": "everythingpdf",
   "productName": "EverythingPDF",
-  "version": "2.1.7",
+  "version": "2.2.0",
   "private": true,
   "description": "Sign and edit PDFs on your computer, offline",
   "main": "main.js",
@@ -103,7 +103,8 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "artifactName": "EverythingPDF-${version}-Mac.${ext}",
-      "executableName": "EverythingPDF"
+      "executableName": "EverythingPDF",
+      "minimumSystemVersion": "13.0"
     },
     "dmg": {
       "title": "EverythingPDF"
