@@ -17,6 +17,10 @@ fs.copyFileSync(nm('pdfjs-dist/build/pdf.min.js'), path.join(out, 'pdf.min.js'))
   if (!src.includes(ANCHOR)) throw new Error('vendor: pdf.js worker changed, byte-swapped ToUnicode patch not applied');
   fs.writeFileSync(path.join(out, 'pdf.worker.min.js'), src.replace(ANCHOR, FIX));
 }
+// CMaps (CID fonts such as the CJK-collection fonts macOS Pages/Quartz embeds) and the standard 14 fonts for PDFs that
+// don't embed them: without these pdf.js can't load those fonts and their text isn't drawn at all.
+fs.cpSync(nm('pdfjs-dist/cmaps'), path.join(out, 'cmaps'), { recursive: true });
+fs.cpSync(nm('pdfjs-dist/standard_fonts'), path.join(out, 'standard_fonts'), { recursive: true });
 fs.copyFileSync(nm('pdf-lib/dist/pdf-lib.min.js'), path.join(out, 'pdf-lib.min.js'));
 fs.copyFileSync(nm('fflate/umd/index.js'), path.join(out, 'fflate.min.js'));
 fs.copyFileSync(nm('jszip/dist/jszip.min.js'), path.join(out, 'jszip.min.js'));

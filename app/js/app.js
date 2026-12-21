@@ -1,5 +1,12 @@
 'use strict';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+// Every document is opened with the offline CMaps and standard fonts (copied by scripts/vendor.js): without them, text in
+// CID fonts (e.g. PDFs from macOS Pages, which embeds fonts against Adobe's Korean/Japanese/Chinese collections) is not drawn.
+{
+  // (pdf.js's exports are read-only, so the global is replaced by a copy whose getDocument adds these options)
+  const base = new URL('vendor/', location.href).href, lib = pdfjsLib;
+  globalThis.pdfjsLib = { ...lib, getDocument: src => lib.getDocument({ cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', ...src }) };
+}
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
