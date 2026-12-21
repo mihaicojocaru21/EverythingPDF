@@ -343,7 +343,7 @@ ipcMain.on('tear-dim', (_e, on) => { if (tear) { tear.dim = !!on; tear.tick?.();
 ipcMain.handle('tear-end', (_e, at) => {
   const t = tear; tear = null; if (!t) return null;
   endTear(t);
-  const target = windowAt(at.x, at.y, [t.w, t.src].filter(Boolean));
+  const target = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? windowAt(at.x, at.y, [t.w, t.src].filter(Boolean)) : null;
   if (t.self) { t.w.setOpacity(1); t.w.setAlwaysOnTop(false); return target ? { to: target.id } : { window: true }; }
   t.w.setOpacity(1);
   if (target || t.w.isDestroyed()) { recycle(t.w); target?.focus(); return target ? { to: target.id } : null; }
@@ -378,7 +378,8 @@ ipcMain.on('hand-tab', (_e, toId, doc) => {
   to.webContents.send('open-file', doc);
 });
 ipcMain.handle('merge-all', e => {
-  const to = winOf(e); let n = 0;
+  const to = winOf(e); if (!to) return 0;
+  let n = 0;
   for (const w of allWins()) if (w !== to && !w.isSpare && w.isVisible()) { if (w.ready) w.webContents.send('give-all', to.id); else w.pendingGiveAll = to.id; n++; }   // a window still opening gets it once ready
   return n;
 });
@@ -644,10 +645,13 @@ function buildMenu() {
    installing in place needs a paid Apple signing certificate. */
 const UPDATE_REPO = 'mihaicojocaru21/EverythingPDF-releases';
 const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases/latest`;
+// is version a newer than b? A pre-release (2.2.0-beta.1) counts as older than its release (2.2.0).
 const newer = (a, b) => {
-  const x = String(a).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0), y = String(b).split(/[.-]/).map(n => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
-  return false;
+  const parse = v => { const [core, ...pre] = String(v).replace(/^v/, '').split('-'); return { n: core.split('.').map(n => parseInt(n, 10) || 0), pre: pre.join('-') }; };
+  const x = parse(a), y = parse(b);
+  for (let i = 0; i < 3; i++) { if ((x.n[i] || 0) !== (y.n[i] || 0)) return (x.n[i] || 0) > (y.n[i] || 0); }
+  if (!x.pre !== !y.pre) return !x.pre;          // same numbers: the release beats the pre-release
+  return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
 };
 let updateInfo = null, updater = null;
 let dl = null;            // the download in progress: { cancelled, abort() }
@@ -685,13 +689,13 @@ async function macDownloadAndUnpack() {
   const { zip, yml } = updateInfo.macZip, version = updateInfo.version;
   const bundle = macBundle(), work = path.join(path.dirname(bundle), '.EverythingPDF-update');
   await fs.rm(work, { recursive: true, force: true }); await fs.mkdir(work, { recursive: true });
-  // the expected checksum, published by electron-builder in latest-mac.yml
-  let sha = null;
-  if (yml) {
-    const t = await (await net.fetch(yml.url, { headers: { 'User-Agent': 'EverythingPDF-updater' } })).text();
-    const m = t.match(new RegExp(`url: ${zip.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+sha512: (\\S+)`));
-    sha = m && m[1];
-  }
+  // the expected checksum, published by electron-builder in latest-mac.yml: no checksum, no install
+  if (!yml) throw new Error('The update has no checksum file (latest-mac.yml), so it can’t be verified.');
+  const ymlRes = await net.fetch(yml.url, { headers: { 'User-Agent': 'EverythingPDF-updater' } });
+  if (!ymlRes.ok) throw new Error(`Couldn’t download the update’s checksum file (${ymlRes.status}).`);
+  const m = (await ymlRes.text()).match(new RegExp(`url: ${zip.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+sha512: (\\S+)`));
+  const sha = m && m[1];
+  if (!sha) throw new Error('The update’s checksum file doesn’t list the download, so it can’t be verified.');
   // download with progress
   // can be cancelled from the card; gives up if no data arrives for 45 seconds
   const ctl = new AbortController(); let stall = null;
@@ -717,7 +721,7 @@ async function macDownloadAndUnpack() {
   finally { clearTimeout(stall); }
   await new Promise((res, rej) => out.end(e => e ? rej(e) : res()));
   if (dl.cancelled) throw new Error('cancelled');
-  if (sha && hash.digest('base64') !== sha) throw new Error('The downloaded update is damaged (checksum mismatch). Try again later.');
+  if (hash.digest('base64') !== sha) throw new Error('The downloaded update is damaged (checksum mismatch). Try again later.');
   // unpack (ditto keeps the app's symlinks, permissions and signature intact) and check what we got
   const dest = path.join(work, 'app');
   await execP('/usr/bin/ditto', ['-x', '-k', file, dest]);
@@ -772,6 +776,7 @@ function getUpdater() {
   updater = require('electron-updater').autoUpdater;
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = true;
+  updater.disableDifferentialDownload = true;     // releases carry no .blockmap files: always download the full installer
   updater.on('download-progress', p => { if (!dl?.cancelled) sendUpdate({ state: 'downloading', percent: Math.floor(p.percent || 0), got: p.transferred, total: p.total }); });
   updater.on('update-downloaded', () => { if (!dl?.cancelled) sendUpdate({ state: 'ready', version: updateInfo?.version }); });
   updater.on('error', e => { if (!dl?.cancelled) sendUpdate({ state: 'error', message: friendlyError(e) }); });
