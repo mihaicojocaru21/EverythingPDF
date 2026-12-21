@@ -40,6 +40,8 @@ npm run dist:win-zip   # release/…-Windows-x64-portable.zip and -arm64-portabl
 npm run release -- "What changed"   # builds and publishes a release (bump the version in package.json first)
 ```
 
+Without a Mac: on GitHub, open **Actions → Release → Run workflow**, enter what changed, and run it. GitHub's own Mac and Windows machines build both versions and publish them the same way (`.github/workflows/release.yml`). It needs the `RELEASES_TOKEN` secret: a fine-grained token with *Contents: Read and write* on `EverythingPDF-releases`, saved under Settings → Secrets and variables → Actions.
+
 Requires macOS 13 (Ventura) or later, or Windows 10 or later (64-bit).
 
 The apps aren't signed with a developer certificate. On the first start, on a Mac: right-click → Open; on Windows: "More info → Run anyway".

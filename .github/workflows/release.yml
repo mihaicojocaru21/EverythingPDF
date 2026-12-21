@@ -1,0 +1,79 @@
+# Publishes a release without a Mac at hand: GitHub → Actions → Release → Run workflow.
+# Builds the Windows installer and the Mac DMG + zip on GitHub's machines, uploads them to a draft release of the
+# releases-only repository, then scripts/release.js --skip-build checks the draft, removes the .blockmap files,
+# publishes it and removes older releases — the same steps as `npm run release` on a Mac.
+# Needs: the version in package.json bumped first, and the RELEASES_TOKEN secret (a token that can publish releases
+# to mihaicojocaru21/EverythingPDF-releases).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What changed in this version (shown to people on the release page)
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+  NOTES: ${{ inputs.notes }}
+
+jobs:
+  check:
+    name: Check the version isn't released yet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check token and version
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The RELEASES_TOKEN secret is missing (Settings → Secrets and variables → Actions)."; exit 1; fi
+          version=$(node -p "require('./package.json').version")
+          repo=$(node -p "const p=require('./package.json').build.publish[0]; p.owner+'/'+p.repo")
+          draft=$(gh release view "v$version" --repo "$repo" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = "false" ]; then echo "::error::Version $version is already published. Bump the version in package.json first."; exit 1; fi
+          echo "Releasing EverythingPDF $version to $repo"
+
+  windows:
+    name: Build Windows installer
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build and upload to the draft
+        shell: bash
+        run: npx electron-builder --win nsis --x64 --publish always "-c.releaseInfo.releaseNotes=$NOTES"
+
+  mac:
+    name: Build Mac app
+    needs: windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build and upload to the draft
+        run: npx electron-builder --mac dmg zip --publish always "-c.releaseInfo.releaseNotes=$NOTES"
+
+  publish:
+    name: Publish the release
+    needs: mac
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the draft, remove blockmaps, publish, remove older releases
+        run: node scripts/release.js --skip-build "$NOTES"

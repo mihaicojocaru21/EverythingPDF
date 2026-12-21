@@ -2,6 +2,7 @@
 // draft GitHub release of the public releases-only repository, publishes it once every file is there, then removes
 // older releases and the local build folder. Installed apps check that repository for updates.
 //   npm run release -- "What changed in this version"
+// Or, without a Mac: GitHub → Actions → Release → Run workflow (.github/workflows/release.yml).
 // Needs: the version in package.json bumped first, and the GitHub CLI signed in (gh auth login).
 const { execFileSync } = require('child_process');
 const path = require('path');
@@ -17,12 +18,17 @@ if (!token) {
 }
 const notes = process.argv.slice(2).filter(a => !a.startsWith('--')).join(' ').trim() || `EverythingPDF ${pkg.version}`;
 const onlyWin = process.argv.includes('--win-only');
+// --skip-build: the files are already uploaded to the draft (the GitHub Actions workflow builds on Mac and Windows
+// machines); only check the draft, publish it and remove older releases.
+const skipBuild = process.argv.includes('--skip-build');
 
 console.log(`Publishing EverythingPDF ${pkg.version} to github.com/${repo.owner}/${repo.repo} …`);
 const run = args => execFileSync('npx', ['electron-builder', ...args, '--publish', 'always', `-c.releaseInfo.releaseNotes=${notes}`],
   { cwd: root, stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
-run(['--win', 'nsis', '--x64']);
-if (!onlyWin) run(['--mac', 'dmg', 'zip']);              // the zip is what installed Macs download to update themselves
+if (!skipBuild) {
+  run(['--win', 'nsis', '--x64']);
+  if (!onlyWin) run(['--mac', 'dmg', 'zip']);
+}              // the zip is what installed Macs download to update themselves
 // The release is uploaded as a draft, so installed apps can't see it half-uploaded; it goes public only now, with every file in place.
 const tag = `v${pkg.version}`;
 const assets = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--repo', `${repo.owner}/${repo.repo}`, '--json', 'assets'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } })).assets.map(a => a.name);
