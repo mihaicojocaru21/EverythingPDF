@@ -2,7 +2,7 @@
 # Builds the Windows installer and the Mac DMG + zip on GitHub's machines, uploads them to a draft release of the
 # releases-only repository, then scripts/release.js --skip-build checks the draft, removes the .blockmap files,
 # publishes it and removes older releases — the same steps as `npm run release` on a Mac.
-# Needs: the version in package.json bumped first, and the RELEASES_TOKEN secret (a token that can publish releases
+# Needs: the version in package.json bumped first, and the PDF_RELEASE secret (a token that can publish releases
 # to mihaicojocaru21/EverythingPDF-releases).
 name: Release
 
@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 env:
-  GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+  GH_TOKEN: ${{ secrets.PDF_RELEASE }}
   NOTES: ${{ inputs.notes }}
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check token and version
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::The RELEASES_TOKEN secret is missing (Settings → Secrets and variables → Actions)."; exit 1; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The PDF_RELEASE secret is missing (Settings → Secrets and variables → Actions)."; exit 1; fi
           version=$(node -p "require('./package.json').version")
           repo=$(node -p "const p=require('./package.json').build.publish[0]; p.owner+'/'+p.repo")
           draft=$(gh release view "v$version" --repo "$repo" --json isDraft --jq .isDraft 2>/dev/null || echo none)
