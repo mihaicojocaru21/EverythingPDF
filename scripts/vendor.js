@@ -47,10 +47,12 @@ const FONTS = [
   ['Pinyon Script', 'pinyon-script', [400]], ['Dancing Script', 'dancing-script', [500]], ['Ms Madi', 'ms-madi', [400]],
   ['Whisper', 'whisper', [400]], ['Sacramento', 'sacramento', [400]], ['Parisienne', 'parisienne', [400]], ['Yellowtail', 'yellowtail', [400]],
   ['Arizonia', 'arizonia', [400]], ['Birthstone', 'birthstone', [400]], ['Corinthia', 'corinthia', [400]], ['Ephesis', 'ephesis', [400]], ['Italianno', 'italianno', [400]], ['Mea Culpa', 'mea-culpa', [400]], ['Petit Formal Script', 'petit-formal-script', [400]], ['The Nautigal', 'the-nautigal', [400]], ['Qwigley', 'qwigley', [400]], ['Caveat', 'caveat', [400]], ['Comforter', 'comforter', [400]], ['La Belle Aurore', 'la-belle-aurore', [400]], ['Zeyada', 'zeyada', [400]], ['Marck Script', 'marck-script', [400]], ['Kaushan Script', 'kaushan-script', [400]],
+  ['Stalemate', 'stalemate', [400]], ['Over the Rainbow', 'over-the-rainbow', [400]], ['Cedarville Cursive', 'cedarville-cursive', [400]], ['Give You Glory', 'give-you-glory', [400]], ['Kristi', 'kristi', [400]], ['Mr De Haviland', 'mr-de-haviland', [400]], ['Norican', 'norican', [400]], ['Reenie Beanie', 'reenie-beanie', [400]], ['Satisfy', 'satisfy', [400]],
 ];
 let css = '';
 for (const [family, pkg, weights] of FONTS) for (const w of weights) for (const sub of Object.keys(RANGES)) {
   const file = `${pkg}-${sub}-${w}-normal.woff2`;
+  if (sub !== 'latin' && !fs.existsSync(nm(`@fontsource/${pkg}/files/${file}`))) continue;      // a few fonts only have basic Latin
   fs.copyFileSync(nm(`@fontsource/${pkg}/files/${file}`), path.join(out, 'fonts', file));
   css += `@font-face{font-family:'${family}';font-style:normal;font-weight:${w};font-display:swap;src:url(fonts/${file}) format('woff2');unicode-range:${RANGES[sub]}}\n`;
 }

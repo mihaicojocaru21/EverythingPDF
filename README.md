@@ -4,9 +4,9 @@ A desktop app for macOS and Windows for signing, editing and converting PDFs. Ev
 
 ## Features
 
-- **Sign**: typed signatures (25 handwriting fonts), drawn or from a picture, plus initials; text and dates with full formatting (font, size, bold, italic, underline, alignment, color, white background or highlight) and 9 date formats
+- **Sign**: typed signatures (34 handwriting fonts), drawn or from a picture, plus initials; text and dates with full formatting (font, size, bold, italic, underline, alignment, color, white background or highlight) and 9 date formats
 - **Fill in**: "My Details" (name, e-mail, phone, address) with suggestions as you type, fillable PDF forms filled right on the page, and "Auto-fill", which places your details next to labels such as "Name: ____"
-- **Edit**: change the document’s own text, add text by clicking on the page, whiteout
+- **Edit**: change the document’s own text in its own font, or drag it somewhere else; add text by clicking on the page, whiteout
 - **Markup and drawing**: highlight, underline, strike out, sticky notes (saved as real PDF comments); pen, checkmarks, lines, arrows and shapes
 - **Selectable text** in any PDF and **offline OCR** for scans (Romanian model, also reads English): recognized text can be selected, searched and redacted, and is saved into the PDF
 - **Find** in the document (⌘F / Ctrl+F), ignoring case and diacritics
@@ -59,6 +59,7 @@ Releases are published to the public, releases-only repository `mihaicojocaru21/
 - `app/js/tools.js` — tool panels, page organizer, merge, Word → PDF, menus
 - `app/js/ops.js` — PDF operations (pdf-lib / pdf.js): pages, merge, split, compress, password, redaction, OCR text layer
 - `app/js/annot.js` — markup and drawing
+- `app/js/pdffonts.js` — the PDF's own fonts, for Edit Text
 - `app/js/fill.js` — My Details and auto-fill
 - `app/js/extras.js` — images to PDF, batch, compare, apply to other PDFs
 - `app/js/split.js` — side-by-side view and dragging tabs between windows

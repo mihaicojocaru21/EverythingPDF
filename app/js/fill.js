@@ -8,8 +8,8 @@
 const Fill = (() => {
   /* ---------------- My Details ---------------- */
   const FIELDS = [
-    { k: 'name', label: 'Full name', ph: 'Jane Doe', ac: 'name' },
-    { k: 'email', label: 'Email', ph: 'jane@example.com', ac: 'email', type: 'email' },
+    { k: 'name', label: 'Full name', ph: 'Your full name', ac: 'name' },
+    { k: 'email', label: 'Email', ph: 'you@example.com', ac: 'email', type: 'email' },
     { k: 'phone', label: 'Phone', ph: '+1 555 123 4567', ac: 'tel', type: 'tel' },
     { k: 'company', label: 'Company', ph: 'Acme Inc.', ac: 'organization' },
     { k: 'title', label: 'Job title', ph: 'Manager', ac: 'organization-title' },
@@ -360,37 +360,66 @@ const Fill = (() => {
 
   /* ---------------- My Details page ---------------- */
   function openProfile() { if (state.doc && !onHome()) goHome(); setView('profile'); }
+  // First start: the app opens on My Details until there is a name (signatures and auto-fill use it).
+  const needsName = () => !(profile().name || '').trim();
+  let welcome = false;
+  let draft = {};          // details typed but not saved yet: kept while you look at other pages, stored only by Save
+  addEventListener('storage', () => { if (welcome && state.view === 'profile' && !needsName()) setView('recent'); });     // entered in another window
   function drawProfileView(body) {
-    const p = profile();
+    welcome = needsName();
+    if (welcome && draft.name == null && store.get('name', '')) draft.name = store.get('name', '');      // the name typed for a signature in an earlier version, to confirm
+    const saved = profile(), p = { ...saved, ...draft };
     const intro = document.createElement('p'); intro.className = 'muted'; intro.style.margin = '0 0 18px';
     intro.textContent = 'Saved only on this computer. Used by Fill and Auto-fill, and suggested while you type in a text box.';
     const grid = document.createElement('div'); grid.className = 'profgrid';
     const status = document.createElement('span'); status.className = 'profsaved';
-    let t;
+    const saveBtn = document.createElement('button'); saveBtn.className = 'btn primary'; saveBtn.textContent = 'Save';
+    let go = null;
+    const refresh = () => {
+      const dirty = Object.keys(draft).length > 0;
+      saveBtn.disabled = !dirty; if (go) go.disabled = !(draft.name || '').trim();
+      status.textContent = dirty ? 'Unsaved changes' : ''; status.classList.toggle('on', dirty);
+    };
+    const edit = (k, v) => { if (v === (saved[k] || '')) delete draft[k]; else draft[k] = v; refresh(); };
+    const save = () => {
+      if (!Object.keys(draft).length) return;
+      const cur = { ...profile(), ...draft }; for (const k in cur) if (typeof cur[k] === 'string') { cur[k] = cur[k].trim(); if (!cur[k]) delete cur[k]; }
+      store.set('profile', cur); draft = {};
+      toast('Details saved');
+      setView(welcome && cur.name ? 'recent' : 'profile');
+    };
+    saveBtn.onclick = save;
     for (const f of FIELDS) {
       const lab = document.createElement('label'); lab.className = 'proffield' + (f.k === 'address' ? ' wide' : '');
       const s = document.createElement('span'); s.textContent = f.label;
       const inp = document.createElement('input'); inp.className = 'input'; inp.type = f.type || 'text'; inp.placeholder = f.ph; inp.autocomplete = f.ac; inp.value = p[f.k] || ''; inp.spellcheck = false;
-      inp.oninput = () => {
-        const cur = profile(); cur[f.k] = inp.value; store.set('profile', cur);
-        clearTimeout(t); status.textContent = 'Saved'; status.classList.add('on'); t = setTimeout(() => status.classList.remove('on'), 1400);
-      };
+      inp.oninput = () => edit(f.k, inp.value);
+      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } };
       lab.append(s, inp); grid.append(lab);
+      if (welcome && f.k === 'name') {
+        const card = document.createElement('form'); card.className = 'welcome';
+        card.innerHTML = '<h3>Welcome to EverythingPDF</h3><p>Enter your name to get started. Your signature styles will show it, and Auto-fill will use it.</p>';
+        go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Save and Continue';
+        card.onsubmit = e => { e.preventDefault(); if (!go.disabled) save(); };
+        lab.classList.add('grow'); card.append(lab, go); body.append(card);
+        setTimeout(() => { if (inp.isConnected && inp.offsetParent) inp.focus(); }, 0);
+      }
     }
     const rl = document.createElement('label'); rl.className = 'proffield';
     const rs = document.createElement('span'); rs.textContent = 'On transport documents I am the';
     const sel = document.createElement('select'); sel.className = 'input';
     for (const [k, l] of [['', 'Ask me'], ...Object.entries(PARTY_NAME)]) { const o = document.createElement('option'); o.value = k; o.textContent = l; sel.append(o); }
     sel.value = p.role || '';
-    sel.onchange = () => { const cur = profile(); cur.role = sel.value || undefined; store.set('profile', cur); status.textContent = 'Saved'; status.classList.add('on'); clearTimeout(t); t = setTimeout(() => status.classList.remove('on'), 1400); };
+    sel.onchange = () => edit('role', sel.value);
     const rh = document.createElement('small'); rh.className = 'muted'; rh.textContent = 'Auto-fill fills only that company’s section.';
     rl.append(rs, sel, rh); grid.append(rl);
     const foot = document.createElement('div'); foot.className = 'proffoot';
     const hist = store.get('textHistory', []);
     const clear = document.createElement('button'); clear.className = 'btn ghost small'; clear.textContent = `Clear typing history (${hist.length})`; clear.disabled = !hist.length;
     clear.onclick = () => { store.set('textHistory', []); clear.textContent = 'Clear typing history (0)'; clear.disabled = true; };
-    foot.append(status, clear);
+    foot.append(saveBtn, status, clear);
     body.append(intro, grid, foot);
+    refresh();
   }
 
   /* ---------------- toolbar: Fill ---------------- */
@@ -405,5 +434,5 @@ const Fill = (() => {
     Tools.showMenu(e.currentTarget, entries);
   };
 
-  return { attach, closeSuggest, remember, decorate, autoFill, hasForm, drawProfileView, openProfile, keyFor, blanksOnLine, values, partyIn, partyAt };
+  return { attach, closeSuggest, remember, decorate, autoFill, hasForm, drawProfileView, openProfile, needsName, keyFor, blanksOnLine, values, partyIn, partyAt };
 })();

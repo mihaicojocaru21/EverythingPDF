@@ -1,11 +1,12 @@
 'use strict';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-// Every document is opened with the offline CMaps and standard fonts (copied by scripts/vendor.js): without them, text in
+// Every document is opened with the offline CMaps and standard fonts (copied by scripts/vendor.js; fontExtraProperties
+// keeps each font's file, which Edit Text needs): without them, text in
 // CID fonts (e.g. PDFs from macOS Pages, which embeds fonts against Adobe's Korean/Japanese/Chinese collections) is not drawn.
 {
   // (pdf.js's exports are read-only, so the global is replaced by a copy whose getDocument adds these options)
   const base = new URL('vendor/', location.href).href, lib = pdfjsLib;
-  globalThis.pdfjsLib = { ...lib, getDocument: src => lib.getDocument({ cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', ...src }) };
+  globalThis.pdfjsLib = { ...lib, getDocument: src => lib.getDocument({ cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', fontExtraProperties: true, ...src }) };
 }
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -19,6 +20,9 @@ desk?.onFullscreen?.(v => document.documentElement.classList.toggle('fullscreen'
 const KEY = 'everythingpdf:';
 const COLORS = ['#111111', '#1a3a8f', '#0b6b3a'];
 const FONTS = [
+  // added in 2.2.0
+  { f: 'Stalemate', cedilla: true }, { f: 'Over the Rainbow', cedilla: true }, { f: 'Give You Glory', cedilla: true }, { f: 'Norican' },
+  { f: 'Mr De Haviland', plain: true }, { f: 'Cedarville Cursive', plain: true }, { f: 'Kristi', plain: true }, { f: 'Reenie Beanie', plain: true }, { f: 'Satisfy', plain: true },
   { f: 'Great Vibes' }, { f: 'Allura' }, { f: 'Alex Brush' }, { f: 'Pinyon Script' }, { f: 'Dancing Script' },
   { f: 'Ms Madi' }, { f: 'Whisper' }, { f: 'Sacramento', cedilla: true }, { f: 'Parisienne', cedilla: true }, { f: 'Yellowtail', cedilla: true },
   // added in 1.5.0
@@ -26,7 +30,8 @@ const FONTS = [
   { f: 'Petit Formal Script' }, { f: 'The Nautigal' }, { f: 'Qwigley', cedilla: true }, { f: 'Caveat' }, { f: 'Comforter' },
   { f: 'La Belle Aurore', cedilla: true }, { f: 'Zeyada', cedilla: true }, { f: 'Marck Script', cedilla: true }, { f: 'Kaushan Script' },
 ];
-// a few fonts only have ş/ţ (cedilla), which look the same as ș/ț at signature size
+// a few fonts only have ş/ţ (cedilla), which look the same as ș/ț at signature size;
+// 'plain' fonts have no ă/ș/ț at all: signatures use a/s/t there, and they aren't offered for text
 // Width of each character in a text run, using a font of the same kind (serif / sans / mono) as the PDF's,
 // scaled so the run keeps its real width. Used to place search highlights and auto-fill text precisely.
 const MEASURE_FONTS = { serif: '"Times New Roman", Times, serif', monospace: '"Courier New", Courier, monospace' };
@@ -36,7 +41,11 @@ function charWidths(it) {
   const s = [...it.str], ws = s.map(ch => measureCtx.measureText(ch).width), total = ws.reduce((a, b) => a + b, 0) || 1, k = it.w / total;
   return ws.map(w => w * k);
 }
-const fixText = (t, font) => FONTS.find(x => x.f === font)?.cedilla ? t.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ') : t;
+const fixText = (t, font) => {
+  const o = FONTS.find(x => x.f === font);
+  if (o?.plain) return t.replace(/[ăĂșȘşŞțȚţŢ]/g, c => c.normalize('NFD')[0]);
+  return o?.cedilla ? t.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ') : t;
+};
 const store = {
   get(k, d) { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch {} },
@@ -406,7 +415,7 @@ async function tabPayload(t) {
   if (t === activeTab) { const ed = document.activeElement; if (ed?.isContentEditable) { ed.blur(); await nextFrame(); } stashActive(); }
   return {
     name: t.name, path: t.path && !t.path.startsWith('mem:') ? t.path : null, bytes: t.bytes, isNew: t.isNew,
-    moved: { items: t.items, form: [...(t.form || new Map())], protect: t.protect, saveMode: t.saveMode, dirty: tabDirty(t) },
+    moved: { items: t.items, fonts: PdfFonts.pack(t.items), form: [...(t.form || new Map())], protect: t.protect, saveMode: t.saveMode, dirty: tabDirty(t) },
   };
 }
 // the tab shrinks and fades out of the bar before the document leaves this window
@@ -512,6 +521,7 @@ async function openDocument(f) {
   if (t !== activeTab) return;
   if (f.moved) {                                        // moved here from another window, with its unsaved work
     const m = f.moved; t.arrived = true;
+    await PdfFonts.unpack(m.fonts); if (t !== activeTab) return;
     // tell the main process when the first page is on screen: a new window fades in only then
     (function shown(k = 0) { if (state.pages[0]?.canvas || k > 60) desk?.docShown?.(); else requestAnimationFrame(() => shown(k + 1)); })();
     if (!quiet() && !f.newWindow) $('#pages').animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0,0,.2,1)' });
@@ -839,15 +849,13 @@ const DATE_FORMATS = [
   { id: 'dmy.', f: d => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}` },
   { id: 'dmy/', f: d => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}` },
   { id: 'ymd', f: d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` },
-  { id: 'ro-long', f: d => d.toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' }) },
-  { id: 'ro-short', f: d => d.toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', year: 'numeric' }) },
   { id: 'us', f: d => `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}/${d.getFullYear()}` },
   { id: 'en-long', f: d => d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' }) },
   { id: 'en-short', f: d => d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) },
   { id: 'dmy-short', f: d => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)}` },
 ];
 const formatDate = (t, id) => (DATE_FORMATS.find(x => x.id === id) || DATE_FORMATS[0]).f(new Date(t));
-const dateFormat = () => store.get('dateFormat', 'dmy.');
+const dateFormat = () => store.get('dateFormat', 'dmy.').replace(/^ro-/, 'en-');      // up to 2.1 there were Romanian month names too
 // width of a newly placed signature, in PDF points (Settings → Signature size)
 const SIG_SIZES = [[72, 'Small'], [96, 'Medium'], [120, 'Large']];
 const sigW = () => store.get('sigSize', 72);
@@ -859,13 +867,14 @@ const TEXT_FONTS = [
   { group: 'Classic' },
   { f: 'Inter', label: 'Inter (default)' }, { f: 'Arial' }, { f: 'Times New Roman' }, { f: 'Georgia' }, { f: 'Verdana' }, { f: 'Courier New' },
   { group: 'Handwriting' },
-  ...FONTS.map(x => ({ f: x.f })),
+  ...FONTS.filter(x => !x.plain).map(x => ({ f: x.f })),
 ];
 const TEXT_BGS = [[null, 'No background'], ['#ffffff', 'White background – covers what’s underneath'], ['#fff3a3', 'Yellow highlight']];
 const TEXT_PROPS = ['color', 'font', 'bold', 'italic', 'underline', 'align', 'bg'];
 const TEXT_DEFAULTS = { color: '#111111', font: 'Inter', bold: false, italic: false, underline: false, align: 'left', bg: null };
-const fontCss = f => `"${f || 'Inter'}", Inter, Arial, sans-serif`;
+const fontCss = f => `"${f || 'Inter'}", ${PdfFonts.has(f) ? `"${PdfFonts.get(f).like}", ` : ''}Inter, Arial, sans-serif`;
 const textFont = (it, px) => `${it.italic ? 'italic ' : ''}${it.bold ? 700 : 400} ${px}px ${fontCss(it.font)}`;
+const wordGap = it => it.wordGap && it.font === it.pdfFont ? it.wordGap : 0;      // Edit Text: extra space between words, in ems
 const shownText = it => fixText(it.text, it.font);
 const textPad = it => it.bg ? [it.fontSize * 0.2, it.fontSize * 0.08] : [0, 0];
 function textStyleDefaults() {
@@ -880,7 +889,7 @@ function styleTxt(t, it, s) {
     fontSize: it.fontSize * s + 'px', color: it.color || '#111111', fontFamily: fontCss(it.font),
     fontWeight: it.bold ? 700 : 400, fontStyle: it.italic ? 'italic' : 'normal',
     textDecoration: it.underline ? 'underline' : 'none', textAlign: it.align || 'left',
-    background: it.bg || 'transparent', padding: it.bg ? `${py * s}px ${px * s}px` : '0',
+    wordSpacing: wordGap(it) + 'em', background: it.bg || 'transparent', padding: it.bg ? `${py * s}px ${px * s}px` : '0',
   });
 }
 // remembered as a share of the page width, so it looks the same on small and large pages
@@ -888,6 +897,7 @@ function rememberText(it) {
   const pg = state.pages[it.page]; if (!pg) return;
   const s = { ratio: it.fontSize / pg.w };
   for (const k of TEXT_PROPS) s[k] = it[k] ?? TEXT_DEFAULTS[k];
+  if (PdfFonts.has(s.font)) s.font = PdfFonts.get(s.font).like;           // a PDF's own font belongs to that document
   store.set('textStyle', s);
 }
 // Size for new text: match the document's own text around the click; else what you used last; else ~14 pt on A4.
@@ -918,7 +928,8 @@ function openFontMenu(anchor, it, onPick) {
   const m = document.createElement('div'); m.className = 'fontmenu';
   m.addEventListener('pointerdown', e => e.stopPropagation());
   const sample = shownText(it).split('\n')[0].slice(0, 28) || 'Text';
-  for (const o of TEXT_FONTS) {
+  const own = PdfFonts.get(it.pdfFont);
+  for (const o of [...(own ? [{ group: 'This document' }, { f: own.key, label: own.label || 'Original font' }] : []), ...TEXT_FONTS]) {
     if (o.group) { const hd = document.createElement('div'); hd.className = 'fmhead'; hd.textContent = o.group; m.append(hd); continue; }
     const b = document.createElement('button'); b.className = 'fmopt' + (o.f === (it.font || 'Inter') ? ' on' : '');
     const big = document.createElement('span'); big.className = 'fmsample'; big.style.fontFamily = fontCss(o.f); big.textContent = fixText(sample, o.f);
@@ -939,6 +950,9 @@ const styleKey = e => ((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altK
 function setTextProp(el, it, k, v) {
   if (it[k] === v) return;
   const before = snap(); it[k] = v;
+  const own = PdfFonts.get(it.font);
+  if (own && k === 'font') { it.bold = own.bold; it.italic = own.italic; }                              // back to the original
+  else if (own && ((k === 'bold' && own.bold && !v) || (k === 'italic' && own.italic && !v))) it.font = own.like;   // a bold font has no regular letters
   if (k === 'font') { const t = el.firstChild; if (t.contentEditable !== 'true') t.textContent = shownText(it); }
   place(el, it); rememberText(it); commit(before);
   el.querySelector('.tbar')?.refresh();
@@ -984,7 +998,7 @@ function textBar(el, it) {
 
   bar.refresh = () => {
     const f = it.font || 'Inter';
-    fontName.textContent = (TEXT_FONTS.find(o => o.f === f)?.f) || f; fontName.style.fontFamily = fontCss(f);
+    fontName.textContent = PdfFonts.get(f)?.label || (TEXT_FONTS.find(o => o.f === f)?.f) || (PdfFonts.has(f) ? 'Original font' : f); fontName.style.fontFamily = fontCss(f);
     if (document.activeElement !== sizeIn) sizeIn.value = String(Math.round(it.fontSize * 2) / 2).replace('.', ',');
     bB.classList.toggle('on', !!it.bold); bI.classList.toggle('on', !!it.italic); bU.classList.toggle('on', !!it.underline);
     aligns.forEach(b => b.classList.toggle('on', b.dataset.a === (it.align || 'left')));
@@ -1021,6 +1035,7 @@ function renderItems() {
     }
     const rs = document.createElement('div'); rs.className = 'rs'; rs.title = 'Drag to resize';
     const del = document.createElement('button'); del.className = 'del'; del.title = 'Delete'; del.innerHTML = icon('x');
+    del.addEventListener('pointerdown', e => e.preventDefault());        // the text being typed keeps the focus, so the click still finds it
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
     if (it.type === 'text') { el.append(textBar(el, it)); el.addEventListener('dblclick', e => { if (!e.target.closest('.tbar, .del') && !el.querySelector('[contenteditable="true"]')) editText(el, it, undefined, 'end'); }); }
@@ -1053,7 +1068,7 @@ function interact(el, it) {
     select(it.id); viewer.focus({ preventScroll: true });
     if (it.type === 'mark') return;                      // highlights stay on their words
     const resize = e.target.classList.contains('rs');
-    const sx = e.clientX, sy = e.clientY, before = snap();
+    const sx = e.clientX, sy = e.clientY, before = snap().filter(i => !i.fresh);      // fresh: the document's own text, just picked up
     const o = { x: it.x, y: it.y, w: it.w, h: it.h, fs: it.fontSize };
     const pg = state.pages[it.page];
     let moved = false, raf = 0, last = null;
@@ -1073,20 +1088,22 @@ function interact(el, it) {
       } else {
         it.x = clamp(o.x + dx, 0, Math.max(0, pg.w - it.w));
         it.y = clamp(o.y + dy, 0, Math.max(0, pg.h - it.h));
+        if (it.type === 'text') Annot.snapText(it, pg, ev.altKey);
       }
       place(el, it);
     };
     const move = ev => { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 2) moved = true; last = ev; if (!raf) raf = requestAnimationFrame(apply); };
     const up = () => {
-      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.removeEventListener('lostpointercapture', up);
       el.classList.remove('drag');
+      requestAnimationFrame(() => Annot.clearGuides());
       if (raf) { cancelAnimationFrame(raf); apply(); }
       if (moved && resize && it.type === 'text') { rememberText(it); const l = el.querySelector('.tsize'); if (l) l.textContent = Math.round(it.fontSize) + ' pt'; }
-      if (moved) commit(before);
+      if (moved) { delete it.fresh; commit(before); }
       else if (it.type === 'note' && !resize) Annot.openNote(el, it);
       else if (it.type === 'text' && !resize && wasSel) editText(el, it, undefined, 'end');
     };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);   // an interrupted drag ends where it is, and can be undone
   });
   el.addEventListener('click', e => e.stopPropagation());
 }
@@ -1096,12 +1113,22 @@ function editText(el, it, placedBefore, caret) {
   const t = el.firstChild, before = placedBefore || snap(), old = it.text;
   t.contentEditable = 'true'; t.focus();
   const r = document.createRange(); r.selectNodeContents(t); if (caret === 'end') r.collapse(false);
+  else if (caret) {                                       // {x, y}: where the text was clicked
+    const c = document.caretRangeFromPoint(caret.x, caret.y);
+    if (c && t.contains(c.startContainer)) { r.setStart(c.startContainer, c.startOffset); r.collapse(true); } else r.collapse(false);
+  }
   const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   const done = () => {
     t.contentEditable = 'false';
+    if (!state.items.includes(it)) return;                // deleted while typing
     it.text = t.innerText.replace(/\n+$/, '');
     Fill.closeSuggest(); if (!it.date) Fill.remember(it.text);
     const fresh = it.fresh; delete it.fresh;
+    if (!it.text.trim() && it.cover) { removeItem(it.id, before); return; }      // all of the document's text deleted
+    if (PdfFonts.has(it.font) && it.text !== old) {
+      const own = PdfFonts.get(it.font), miss = PdfFonts.missing(it.font, it.text).filter(ch => !old.includes(ch));
+      if (miss.length) toast(`This PDF’s font doesn’t include “${miss.join('')}”, so ${own.like} is used for ${miss.length > 1 ? 'them' : 'it'}.`);
+    }
     if (!it.text.trim() || (fresh && it.text === old)) {   // emptied, or a click-made box left as it was → remove it
       state.items = state.items.filter(i => i.id !== it.id); state.sel = null; renderItems();
       if (!fresh) commit(before);
@@ -1142,9 +1169,9 @@ function fitBar(el) {
   if (dx) bar.style.left = (-2 - dx) + 'px';
   if (r.top < v.top + 6) bar.classList.add('below');
 }
-function removeItem(id) {
-  const before = snap();
-  state.items = state.items.filter(i => i.id != id);
+function removeItem(id, before = snap().filter(i => !i.fresh)) {
+  // deleting the document's own text leaves its cover behind; anything else just goes away
+  state.items = state.items.flatMap(i => i.id != id ? [i] : i.cover ? [Annot.coverOnly(i)] : []);
   if (state.sel == id) state.sel = null;
   renderItems(); commit(before);
 }
@@ -1243,7 +1270,7 @@ document.addEventListener('pointerdown', e => {
 });
 
 /* ================= signature dialog ================= */
-let tab = 'type', color = COLORS[0], font = store.get('font', FONTS[0].f), strokes = [], uploadSrc = null, onSig = null;
+let tab = 'type', color = COLORS[0], font = store.get('font', 'Great Vibes'), strokes = [], uploadSrc = null, onSig = null;
 const pad = $('#pad'), pctx = pad.getContext('2d');
 let modalKind = 'signature';
 function openModal(cb, kind = 'signature') {
@@ -1251,7 +1278,7 @@ function openModal(cb, kind = 'signature') {
   $('#modal').classList.toggle('initials', kind === 'initials');
   $('#modal .dialog').setAttribute('aria-label', kind === 'initials' ? 'New initials' : 'New signature');
   $('#upPreview').textContent = 'Choose a clear photo of your signature on white paper'; $('#imgIn').value = '';
-  const nm = store.get('name', '') || Fill.values().name || '';
+  const nm = Fill.values().name || store.get('name', '');          // My Details first, so every preview shows the user's name
   $('#typeIn').value = kind === 'initials' ? nm.split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('') : nm;
   $('#typeIn').placeholder = kind === 'initials' ? 'Your initials, e.g. KR' : 'Your full name';
   $('#modal').classList.add('show');
@@ -1368,7 +1395,7 @@ function drawColors() {
 }
 function drawFonts() {
   const box = $('#fonts'); box.innerHTML = '';
-  const raw = $('#typeIn').value.trim() || 'Your signature';
+  const raw = $('#typeIn').value.trim() || Fill.values().name || 'Your signature';
   FONTS.forEach(({ f }) => {
     const b = document.createElement('button'); b.className = 'fontopt' + (f === font ? ' on' : '');
     b.style.fontFamily = `"${f}"`; b.style.color = color; b.textContent = fixText(raw, f);
@@ -1396,13 +1423,13 @@ function textToPng(it) {
   const k = 4, fs = it.fontSize * k, lh = fs * 1.25, f = textFont(it, fs);
   const lines = shownText(it).split('\n');
   const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
-  ctx.font = f;
+  ctx.font = f; ctx.wordSpacing = wordGap(it) * fs + 'px';
   const m = ctx.measureText('Hg'), asc = m.fontBoundingBoxAscent ?? fs * 0.9, desc = m.fontBoundingBoxDescent ?? fs * 0.25;
   const widths = lines.map(l => ctx.measureText(l).width), maxW = Math.max(1, ...widths);
   const [px, py] = textPad(it).map(v => v * k);
   cv.width = Math.ceil(maxW + 2 * px); cv.height = Math.ceil(lh * lines.length + 2 * py);
   if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(0, 0, cv.width, cv.height); }
-  ctx.font = f; ctx.fillStyle = it.color || '#111111'; ctx.textBaseline = 'alphabetic';
+  ctx.font = f; ctx.wordSpacing = wordGap(it) * fs + 'px'; ctx.fillStyle = it.color || '#111111'; ctx.textBaseline = 'alphabetic';
   const ax = { left: 0, center: 0.5, right: 1 }[it.align || 'left'] ?? 0;
   lines.forEach((l, i) => {
     const x = px + (maxW - widths[i]) * ax, base = py + lh * i + (lh - (asc + desc)) / 2 + asc;
@@ -1734,5 +1761,5 @@ function init() {               // called by tools.js once everything is loaded
     desk.ready();
   }
   drawColors();
-  setView('recent');
+  setView(Fill.needsName() ? 'profile' : 'recent');
 }

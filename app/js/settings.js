@@ -76,7 +76,7 @@ const Settings = (() => {
     const pg = document.createElement('div'); pg.className = 'sigexpage';
     const cap = document.createElement('div'); cap.className = 'sigexcap';
     const lib = loadLib(), sig = lib[0];
-    const mark = sig ? Object.assign(new Image(), { src: sig.src, alt: 'Your signature' }) : Object.assign(document.createElement('span'), { textContent: (store.get('name', '') || Fill.values().name || 'Your Name'), className: 'sigexname' });
+    const mark = sig ? Object.assign(new Image(), { src: sig.src, alt: 'Your signature' }) : Object.assign(document.createElement('span'), { textContent: (Fill.values().name || store.get('name', '') || 'Your Name'), className: 'sigexname' });
     mark.classList.add('sigexsig');
     pg.innerHTML = `<div class="sigexpar"><i style="width:92%"></i><i style="width:96%"></i><i style="width:88%"></i><i style="width:94%"></i><i style="width:60%"></i></div>
       <div class="sigexline"><span>Carrier signature:</span><b></b><span>Date:</span><b class="short"></b></div>`;

@@ -488,10 +488,11 @@ const Annot = (() => {
     if (on && !canEdit()) return;
     editMode = !!on;
     viewer.classList.toggle('editmode', editMode);
+    clearHover();
     $('#editBtn').classList.toggle('on', editMode);
     if (editMode) { tool = null; viewer.classList.remove('drawing', 'marking'); showActive(null); closeSelBar(); }
     if (quiet) return;
-    if (editMode) { $('#hint').innerHTML = 'Click the text you want to change · <b>Esc</b> to stop'; $('#hint').classList.add('show'); }
+    if (editMode) { $('#hint').innerHTML = 'Click text to change it, drag it to move it · <b>Esc</b> to stop'; $('#hint').classList.add('show'); }
     else $('#hint').classList.remove('show');
   }
   $('#editBtn').onclick = () => setEdit(!editMode);
@@ -515,7 +516,8 @@ const Annot = (() => {
       const off = Math.abs(c.measureText(hit.str).width * hit.size / 100 / hit.w - 1);
       if (!best || off < best.off - 0.005) best = { off, o };
     }
-    return best.o;
+    const own = await PdfFonts.use(f, best.o);              // the PDF's own font, when it can be used
+    return own ? { ...best.o, font: own, pdfFont: own } : best.o;
   }
   // the colors under a box of the rendered page: darkest pixel = the text, the most common edge color = the background
   // The page's own color around a box: a thin ring just outside it (inside is what's being hidden), most common color wins,
@@ -558,28 +560,102 @@ const Annot = (() => {
     const bg = [top[1], top[2], top[3]].map(v => v / top[0]);         // averaged within the color, so the cover doesn't show on tinted areas
     return { ink: dark > 600 ? '#111111' : hex(ink), bg: bg.every(v => v >= 250) ? '#ffffff' : hex(bg) };
   }
-  async function editAt(e) {
-    const pageEl = e.target.closest('.page'); if (!pageEl) return;
-    const i = +pageEl.dataset.i, pg = state.pages[i], r = pageEl.getBoundingClientRect(), s = state.scale;
-    const x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
-    const lines = await Nav.pageLines(i);
-    let hit = null;
-    for (const l of lines) for (const t of l.items) {
-      if (x >= t.x - 2 && x <= t.x + t.w + 2 && y >= t.y - t.size * 0.95 && y <= t.y + t.size * 0.3) hit = t;
+  // The pieces of text that are edited as one. PDFs often store a line word by word: neighbours with the same font, size
+  // and color, a space apart at most, belong together.
+  const runCache = new WeakMap();                          // pdf.js page → runs
+  async function textRuns(i) {
+    const pg = state.pages[i]; if (!pg) return [];
+    if (runCache.has(pg.page)) return runCache.get(pg.page);
+    const lines = await Nav.pageLines(i), runs = [];
+    let src = null;
+    if (pg.canvas) { src = document.createElement('canvas'); src.width = pg.canvas.width; src.height = pg.canvas.height; src.getContext('2d', { willReadFrequently: true }).drawImage(pg.canvas, 0, 0); }
+    const inkOf = t => src ? sampleColors({ canvas: src, w: pg.w }, { x: t.x, y: t.y - t.size * 0.8, w: t.w, h: t.size }).ink : '';
+    const near = (a, b) => [1, 3, 5].every(k => Math.abs(parseInt(a.slice(k, k + 2), 16) - parseInt(b.slice(k, k + 2), 16)) < 70);
+    for (const l of lines) {
+      let run = null;
+      for (const t of l.items) {
+        const gap = run ? t.x - (run.x + run.w) : 0;
+        const same = run && t.font && t.font === run.font && Math.abs(t.size - run.size) < run.size * 0.03 && Math.abs(t.y - run.y) < run.size * 0.1 && gap > -run.size * 0.2 && gap < run.size * 0.5;
+        const ink = same ? inkOf(t) : null;
+        if (same && near(run.ink ??= inkOf(run), ink)) {
+          run.str += (gap > run.size * 0.12 && !/\s$/.test(run.str) && !/^\s/.test(t.str) ? ' ' : '') + t.str; run.w = t.x + t.w - run.x;
+        } else runs.push(run = { ...t, ...(ink ? { ink } : {}) });
+      }
     }
-    if (!hit) { toast('Click directly on a line of text.'); return; }
-    const look = await matchFont(pg, hit);                // before the check below, so a double-click can't edit the same text twice
-    if (state.items.some(it => it.cover && it.page === i && Math.abs(it.cover.x - (hit.x - 1)) < 0.5 && Math.abs(it.cover.y - (hit.y - hit.size * 0.95)) < 0.5)) { toast('That text was already edited — double-click the new text to change it.'); return; }
-    const fs = Math.round(hit.size * 2) / 2;
-    const cover = { x: hit.x - 1, y: hit.y - hit.size * 0.95, w: hit.w + 2, h: hit.size * 1.27 };
+    if (src) { src.width = 0; runCache.set(pg.page, runs); }
+    return runs;
+  }
+  const boxOf = t => ({ x: t.x - 1, y: t.y - t.size * 0.95, w: t.w + 2, h: t.size * 1.27 });
+  const isCovered = (i, t) => state.items.some(it => { const c = it.page === i && (it.cover || (it.erased && it)), b = boxOf(t); return c && Math.abs(c.x - b.x) < 0.5 && Math.abs(c.y - b.y) < 0.5; });
+  async function runAt(e) {
+    const pageEl = e.target.closest?.('.page'); if (!pageEl) return null;
+    const i = +pageEl.dataset.i, r = pageEl.getBoundingClientRect(), s = state.scale;
+    const x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
+    const hit = (await textRuns(i)).filter(t => x >= t.x - 2 && x <= t.x + t.w + 2 && y >= t.y - t.size * 0.95 && y <= t.y + t.size * 0.3 && !isCovered(i, t)).pop();
+    return hit ? { i, hit } : null;
+  }
+  // the document's own text becomes an item: a cover over the original, and the same words on top
+  async function pickUp({ i, hit }) {
+    const pg = state.pages[i], look = await matchFont(pg, hit);                // before the check below, so a double-click can't edit the same text twice
+    if (state.pages[i] !== pg || isCovered(i, hit)) return null;
+    const fs = Math.round(hit.size * 20) / 20, cover = boxOf(hit);
     const { ink, bg } = sampleColors(pg, cover); cover.bg = bg;
-    // where our line box puts the baseline, so the new text sits exactly on the old one
-    const c = document.createElement('canvas').getContext('2d'); c.font = textFont(look, fs);
-    const m = c.measureText('Hg'), asc = m.fontBoundingBoxAscent ?? fs * 0.9, desc = m.fontBoundingBoxDescent ?? fs * 0.22, lh = fs * 1.25;
-    const before = snap();
-    const it = { id: ++uid, page: i, type: 'text', text: hit.str.trim(), fontSize: fs, ...TEXT_DEFAULTS, ...look, color: ink, w: 0, h: 0, x: hit.x, y: hit.y - ((lh - (asc + desc)) / 2 + asc), cover, fresh: true };
+    const it = { id: ++uid, page: i, type: 'text', text: hit.str.trim(), fontSize: fs, ...TEXT_DEFAULTS, ...look, color: ink, w: 0, h: 0, x: hit.x, y: 0, cover, fresh: true };
+    // same width as the original: the difference sits in the spaces (justified lines, or a font stored without its space)
+    const gaps = it.text.split(' ').length - 1;
+    if (it.pdfFont && gaps && hit.str === it.text) {
+      const c = document.createElement('canvas').getContext('2d'); c.font = textFont(it, 100);
+      const ws = (hit.w / hit.size - c.measureText(it.text).width / 100) / gaps;
+      if (Math.abs(ws) < 0.6) it.wordGap = ws;             // in ems
+    }
+    it.y = hit.y - baseline(it);                           // the new text sits exactly on the old one
     state.items.push(it); state.sel = it.id; renderItems();
-    editText($(`.item[data-id="${it.id}"]`), it, before, 'end');
+    return it;
+  }
+  // from the top of a text box to the baseline of its first line
+  function baseline(it) {
+    const c = document.createElement('canvas').getContext('2d'), fs = it.fontSize; c.font = textFont(it, fs * 10);
+    const m = c.measureText('Hg'), asc = (m.fontBoundingBoxAscent ?? fs * 9) / 10, desc = (m.fontBoundingBoxDescent ?? fs * 2.2) / 10;
+    return (fs * 1.25 - (asc + desc)) / 2 + asc;
+  }
+  // deleted text: only the cover stays, as a whiteout box
+  const coverOnly = it => ({ id: it.id, page: it.page, type: 'draw', kind: 'whiteout', erased: true, color: it.cover.bg, pageColor: it.cover.bg, lw: 0, x: it.cover.x, y: it.cover.y, w: it.cover.w, h: it.cover.h });
+
+  /* moving text: it lines up with the text around it (left edges, right edges, baselines, middle of the page); Alt moves freely */
+  function clearGuides() { $$('.snapline').forEach(n => n.remove()); }
+  function snapText(it, pg, free) {
+    clearGuides(); if (free) return;
+    const runs = (runCache.get(pg.page) || []).filter(t => !(it.cover && Math.abs(boxOf(t).x - it.cover.x) < 0.5 && Math.abs(boxOf(t).y - it.cover.y) < 0.5));
+    const tol = 4 / state.scale, base = baseline(it), s = state.scale;
+    const best = (cands) => cands.filter(c => Math.abs(c.d) < tol).sort((a, b) => Math.abs(a.d) - Math.abs(b.d))[0];
+    const vx = best(runs.map(t => ({ d: t.x - it.x, at: t.x }))) || best([{ d: pg.w / 2 - (it.x + it.w / 2), at: pg.w / 2 }]) || best(runs.map(t => ({ d: t.x + t.w - (it.x + it.w), at: t.x + t.w })));
+    const hy = best([...runs.map(t => ({ d: t.y - (it.y + base), at: t.y })), ...(it.cover ? [{ d: it.cover.y + (it.cover.h / 1.27) * 0.95 - (it.y + base), at: it.cover.y + (it.cover.h / 1.27) * 0.95 }] : [])]);
+    const line = (cls, k, v) => { const l = document.createElement('div'); l.className = 'snapline ' + cls; l.style[k] = v * s + 'px'; pg.layer.append(l); };
+    if (vx) { it.x += vx.d; line('v', 'left', vx.at); }
+    if (hy) { it.y += hy.d; line('h', 'top', hy.at); }
+  }
+
+  let hoverSeq = 0;
+  function clearHover() { hoverSeq++; $$('.runhover').forEach(n => n.remove()); }
+  viewer.addEventListener('pointermove', async e => {
+    if (!editMode || e.buttons) return;
+    if (e.target.closest('.item')) { clearHover(); return; }
+    const seq = ++hoverSeq, at = await runAt(e);
+    if (seq !== hoverSeq || !editMode) return;
+    $$('.runhover').forEach(n => n.remove());
+    if (!at) return;
+    const b = boxOf(at.hit), s = state.scale, d = document.createElement('div'); d.className = 'runhover';
+    Object.assign(d.style, { left: b.x * s + 'px', top: b.y * s + 'px', width: b.w * s + 'px', height: b.h * s + 'px' });
+    state.pages[at.i].layer.append(d);
+  });
+  viewer.addEventListener('pointerleave', clearHover);
+
+  async function editAt(e) {
+    clearHover();
+    const at = await runAt(e);
+    if (!at) { toast('Click directly on a line of text.'); return; }
+    const before = snap(), it = await pickUp(at); if (!it) return;
+    editText($(`.item[data-id="${it.id}"]`), it, before, { x: e.clientX, y: e.clientY });
   }
   viewer.addEventListener('click', e => {
     if (!editMode || e.target.closest('.item') || e.button) return;
@@ -587,7 +663,29 @@ const Annot = (() => {
     if (document.activeElement?.isContentEditable) return;             // this click only finished the previous edit
     editAt(e);
   }, true);
-  viewer.addEventListener('pointerdown', e => { if (editMode && !e.target.closest('.item')) e.preventDefault(); }, true);   // no text selection in edit mode
+  viewer.addEventListener('pointerdown', e => {
+    if (!editMode || e.target.closest('.item')) return;
+    e.preventDefault();                                    // no text selection in edit mode
+    if (e.button || document.activeElement?.isContentEditable) return;
+    // dragging the document's own text: it is picked up at the first real movement, then moves like any other text box
+    const found = runAt(e), sx = e.clientX, sy = e.clientY;
+    let last = e, busy = false;
+    const stop = () => { removeEventListener('pointermove', move, true); removeEventListener('pointerup', stop, true); removeEventListener('pointercancel', stop, true); last = null; };
+    const move = async ev => {
+      last = ev;
+      if (busy || Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
+      busy = true;
+      const at = await found; if (!at || !last) return stop();
+      clearHover();
+      const it = await pickUp(at); if (!it) return stop();
+      const now = last; stop();
+      if (!now) { state.items = state.items.filter(x => x !== it); state.sel = null; renderItems(); return; }     // released meanwhile
+      const el = $(`.item[data-id="${it.id}"]`), o = { bubbles: true, button: 0, buttons: 1, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true };
+      el.dispatchEvent(new PointerEvent('pointerdown', { ...o, clientX: sx, clientY: sy }));
+      el.dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: now.clientX, clientY: now.clientY }));
+    };
+    addEventListener('pointermove', move, true); addEventListener('pointerup', stop, true); addEventListener('pointercancel', stop, true);
+  }, true);
 
   /* ---------------- comments already in the PDF: show them ---------------- */
   async function decorate(p) {
@@ -613,5 +711,5 @@ const Annot = (() => {
     return false;
   }
   const active = () => !!tool || editMode || performance.now() - consumedAt < 800;
-  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, markupMenu, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
+  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, markupMenu, coverOnly, snapText, clearGuides, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
 })();

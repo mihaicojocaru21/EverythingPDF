@@ -19,25 +19,25 @@ function cleanRegistrations() {
   try { execFileSync(LSR, ['-gc'], { stdio: 'ignore' }); } catch {}
 }
 
-if (process.platform !== 'darwin') { console.error('Scriptul instalează doar pe macOS.'); process.exit(1); }
-if (process.argv.includes('--clean-only')) { cleanRegistrations(); console.log('✓ Doar copia din Aplicații a rămas înregistrată.'); process.exit(0); }
+if (process.platform !== 'darwin') { console.error('This script only installs on macOS.'); process.exit(1); }
+if (process.argv.includes('--clean-only')) { cleanRegistrations(); console.log('✓ Only the copy in Applications is still registered.'); process.exit(0); }
 
 // 1. build
-console.log(`\n▸ Construiesc EverythingPDF ${version} (universal)…`);
+console.log(`\n▸ Building EverythingPDF ${version} (universal)…`);
 run('npx', ['electron-builder', '--mac', 'dmg']);
 const dmg = path.join(root, 'release', `EverythingPDF-${version}-Mac.dmg`);
-if (!fs.existsSync(dmg)) { console.error('Nu găsesc ' + dmg); process.exit(1); }
+if (!fs.existsSync(dmg)) { console.error('Can’t find ' + dmg); process.exit(1); }
 
 // 2. close the running app (it asks about unsaved changes itself)
 if (sh(`pgrep -f "${TARGET}/Contents/MacOS/EverythingPDF"`)) {
-  console.log('▸ Închid aplicația deschisă…');
+  console.log('▸ Closing the open app…');
   sh(`osascript -e 'tell application id "ro.everythingpdf.app" to quit'`);
   for (let i = 0; i < 60 && sh(`pgrep -f "${TARGET}/Contents/MacOS/EverythingPDF"`); i++) execSync('sleep 0.5');
-  if (sh(`pgrep -f "${TARGET}/Contents/MacOS/EverythingPDF"`)) { console.error('Aplicația e încă deschisă (poate are modificări nesalvate). Închide-o și rulează din nou.'); process.exit(1); }
+  if (sh(`pgrep -f "${TARGET}/Contents/MacOS/EverythingPDF"`)) { console.error('The app is still open (it may have unsaved changes). Close it and run this again.'); process.exit(1); }
 }
 
 // 3. install from the DMG (new copy first, then swap, so a failure never leaves you without the app)
-console.log('▸ Instalez în Aplicații…');
+console.log('▸ Installing in Applications…');
 const mount = sh(`hdiutil attach "${dmg}" -nobrowse -readonly | awk -F'\\t' '/\\/Volumes\\//{print $NF}' | tail -1`);
 try {
   const tmp = TARGET + '.new', old = TARGET + '.old';
@@ -62,5 +62,5 @@ try { execFileSync(LSR, ['-f', TARGET], { stdio: 'ignore' }); } catch {}
 execSync('sleep 2');
 cleanRegistrations();
 
-console.log(`\n✓ EverythingPDF ${version} e instalată în Aplicații.\n`);
+console.log(`\n✓ EverythingPDF ${version} is installed in Applications.\n`);
 sh(`open -a "${TARGET}"`);
