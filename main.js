@@ -639,11 +639,11 @@ function buildMenu() {
 }
 
 /* ---------------- updates ----------------
-   New versions are published as GitHub releases of a public, releases-only repository (the source stays private).
+   New versions are published as GitHub releases of this repository. (Up to 2.1.7 they were in EverythingPDF-releases.)
    The app checks it at start and every few hours. On Windows (installed with the Setup.exe) the update is
    downloaded and installed by electron-updater; on macOS the app can only point to the download, because
    installing in place needs a paid Apple signing certificate. */
-const UPDATE_REPO = 'mihaicojocaru21/EverythingPDF-releases';
+const UPDATE_REPO = 'mihaicojocaru21/EverythingPDF';
 const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases/latest`;
 // is version a newer than b? A pre-release (2.2.0-beta.1) counts as older than its release (2.2.0).
 const newer = (a, b) => {

@@ -40,7 +40,7 @@ npm run dist:win-zip   # release/…-Windows-x64-portable.zip and -arm64-portabl
 npm run release -- "What changed"   # builds and publishes a release (bump the version in package.json first)
 ```
 
-Without a Mac: on GitHub, open **Actions → Release → Run workflow**, enter what changed, and run it. GitHub's own Mac and Windows machines build both versions and publish them the same way (`.github/workflows/release.yml`). It needs the `PDF_RELEASE` secret: a fine-grained token with *Contents: Read and write* on `EverythingPDF-releases`, saved under Settings → Secrets and variables → Actions.
+Without a Mac: on GitHub, open **Actions → Release → Run workflow**, enter what changed, and run it. GitHub's own Mac and Windows machines build both versions and publish them the same way (`.github/workflows/release.yml`).
 
 Requires macOS 13 (Ventura) or later, or Windows 10 or later (64-bit).
 
@@ -48,7 +48,7 @@ The apps aren't signed with a developer certificate. On the first start, on a Ma
 
 ## Updates
 
-Releases are published to the public, releases-only repository `mihaicojocaru21/EverythingPDF-releases`. The app checks it at start and every 6 hours. On Windows (installed with the Setup.exe) the update installs itself through electron-updater; on macOS the app downloads the release's .zip, verifies its SHA-512 checksum against `latest-mac.yml`, and swaps the app when it quits. `npm run release` uploads everything as a draft, publishes it only once every file is there, then removes older releases.
+Releases are published in this repository. The app checks them at start and every 6 hours. (Versions up to 2.1.7 look in `mihaicojocaru21/EverythingPDF-releases`, which keeps a copy of 2.2.0 so they can update.) On Windows (installed with the Setup.exe) the update installs itself through electron-updater; on macOS the app downloads the release's .zip, verifies its SHA-512 checksum against `latest-mac.yml`, and swaps the app when it quits. `npm run release` uploads everything as a draft, publishes it only once every file is there, then removes older releases.
 
 ## Structure
 

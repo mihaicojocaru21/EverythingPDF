@@ -1,5 +1,5 @@
 // Publishes the current version for colleagues: builds the Windows installer and the Mac DMG + zip, uploads them as a
-// draft GitHub release of the public releases-only repository, publishes it once every file is there, then removes
+// draft GitHub release of this repository, publishes it once every file is there, then removes
 // older releases and the local build folder. Installed apps check that repository for updates.
 //   npm run release -- "What changed in this version"
 // Or, without a Mac: GitHub → Actions → Release → Run workflow (.github/workflows/release.yml).

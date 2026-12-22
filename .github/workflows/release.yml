@@ -1,9 +1,8 @@
 # Publishes a release without a Mac at hand: GitHub → Actions → Release → Run workflow.
-# Builds the Windows installer and the Mac DMG + zip on GitHub's machines, uploads them to a draft release of the
-# releases-only repository, then scripts/release.js --skip-build checks the draft, removes the .blockmap files,
+# Builds the Windows installer and the Mac DMG + zip on GitHub's machines, uploads them to a draft release of this
+# repository, then scripts/release.js --skip-build checks the draft, removes the .blockmap files,
 # publishes it and removes older releases — the same steps as `npm run release` on a Mac.
-# Needs: the version in package.json bumped first, and the PDF_RELEASE secret (a token that can publish releases
-# to mihaicojocaru21/EverythingPDF-releases).
+# Needs: the version in package.json bumped first. GitHub's own token publishes the release; no secret is needed.
 name: Release
 
 on:
@@ -19,10 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 env:
-  GH_TOKEN: ${{ secrets.PDF_RELEASE }}
+  GH_TOKEN: ${{ github.token }}
   NOTES: ${{ inputs.notes }}
 
 jobs:
@@ -31,9 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Check token and version
+      - name: Check version
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::The PDF_RELEASE secret is missing (Settings → Secrets and variables → Actions)."; exit 1; fi
           version=$(node -p "require('./package.json').version")
           repo=$(node -p "const p=require('./package.json').build.publish[0]; p.owner+'/'+p.repo")
           draft=$(gh release view "v$version" --repo "$repo" --json isDraft --jq .isDraft 2>/dev/null || echo none)
