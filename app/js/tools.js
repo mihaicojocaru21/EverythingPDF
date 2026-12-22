@@ -44,6 +44,7 @@ const Tools = (() => {
     m.classList.add('show');
     const r = anchor.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = r.bottom + 6 + 'px';
+    m.style.setProperty('--ox', r.left + r.width / 2 - m.offsetLeft + 'px');
   }
   function closeMenu() { $('#menu').classList.remove('show'); menuAnchor = null; }
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu') && !e.target.closest('[data-menu]')) closeMenu(); });
@@ -290,7 +291,7 @@ const Tools = (() => {
         note('Text and graphics stay vector and perfectly sharp; only images are reduced, and the file is reorganized efficiently.'));
       PDFOps.load(state.bytes).then(pdf => {
         const imgs = PDFOps.countImages(pdf);
-        info.textContent = `Current size: ${fmtSize(state.bytes.length)} · ${state.pages.length} ${state.pages.length === 1 ? 'page' : 'pages'} · ${imgs} ${imgs === 1 ? 'image' : 'images'}.`;
+        info.textContent = `Current size: ${fmtSize(state.bytes.length)}, ${state.pages.length} ${state.pages.length === 1 ? 'page' : 'pages'}, ${imgs} ${imgs === 1 ? 'image' : 'images'}.`;
         if (!imgs) { info.textContent += ' The document is text only, so it will shrink only a little.'; }
         else if (state.bytes.length / state.pages.length > 400e3) { level = 'high'; drawLevels(); info.textContent += ' It looks like a scanned document — strong compression was selected.'; }
         info.className = 'note info';
@@ -310,7 +311,7 @@ const Tools = (() => {
           if (state.protect) { busy('Encrypting…'); out = await PDFOps.protect(out, state.protect); }
           idle();
           const pct = Math.round((1 - out.length / src.length) * 100);
-          result.innerHTML = `<div class="big">−${pct}%</div><div class="note">${fmtSize(src.length)} → <b>${fmtSize(out.length)}</b> · ${r.changed} of ${r.images} images optimized</div>`;
+          result.innerHTML = `<div class="big">−${pct}%</div><div class="note">${fmtSize(src.length)} → <b>${fmtSize(out.length)}</b>, ${r.changed} of ${r.images} images optimized</div>`;
           const saved = await saveBytes(`${baseName()}-compressed.pdf`, out, 'pdf');
           if (saved) toast('Saved: ' + saved.name);
         } catch (e) { idle(); toast(e.message || String(e), true); }
@@ -682,7 +683,7 @@ const Tools = (() => {
     root.append(grid);
     const paintSel = () => {
       cards.forEach((c, i) => c.classList.toggle('sel', org.sel.has(i)));
-      count.textContent = `${n} ${n === 1 ? 'page' : 'pages'}${org.sel.size ? ` · ${org.sel.size} selected` : ''}`;
+      count.textContent = `${n} ${n === 1 ? 'page' : 'pages'}${org.sel.size ? `, ${org.sel.size} selected` : ''}`;
       bAll.querySelector('span').textContent = org.sel.size === n ? 'Deselect all' : 'Select all';
     };
     paintSel();
@@ -754,7 +755,7 @@ const Tools = (() => {
       return;
     }
     const total = ok.reduce((a, m) => a + m.pages, 0);
-    body.append(h('p', { class: 'muted', style: 'margin:0 0 14px' }, `${ok.length} files · ${total} pages in total. Drag the cards to change the order.`));
+    body.append(h('p', { class: 'muted', style: 'margin:0 0 14px' }, `${ok.length} files, ${total} pages in total. Drag the cards to change the order.`));
     const list = h('div', { class: 'mlist' });
     let dragId = null;
     merge.forEach((m, idx) => {
@@ -763,7 +764,7 @@ const Tools = (() => {
         h('button', { class: 'iconbtn mx', title: 'Remove', onclick: () => { merge = merge.filter(x => x !== m); refreshHome(); } }, ico('x')),
         h('div', { class: 'othumb' }, m.thumb ? h('img', { src: m.thumb, style: 'max-width:100%;max-height:100%;box-shadow:var(--page-shadow)' }) : h('div', { class: 'ph' })),
         h('div', { class: 'mname', title: m.name }, m.name.replace(/\.pdf$/i, '')),
-        h('div', { class: 'msub' }, m.error || `${m.pages} ${m.pages === 1 ? 'page' : 'pages'} · ${fmtSize(m.bytes.length)}`));
+        h('div', { class: 'msub' }, m.error || `${m.pages} ${m.pages === 1 ? 'page' : 'pages'}, ${fmtSize(m.bytes.length)}`));
       card.addEventListener('dragstart', e => { dragId = m.id; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(m.id)); });
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
       card.addEventListener('dragover', e => { if (dragId != null) { e.preventDefault(); e.stopPropagation(); } });
@@ -844,29 +845,29 @@ const Tools = (() => {
   /* ================= TOOL GRID (home) ================= */
   const TOOL_LIST = [
     { sec: 'Organize' },
-    { id: 'merge', t: 'Merge PDF', d: 'Combine several PDFs into one, in the order you want.', i: 'merge', c: '#e5533d' },
-    { id: 'split', t: 'Split PDF', d: 'By ranges, every N pages, or automatically by chapter.', i: 'split', c: '#e5533d' },
-    { id: 'organize', t: 'Organize pages', d: 'Reorder, delete, extract or add pages.', i: 'grid', c: '#e5533d' },
-    { id: 'rotate', t: 'Rotate PDF', d: 'Rotate all pages or just the ones you choose.', i: 'rot-r', c: '#e5533d' },
-    { id: 'batch', t: 'Batch process', d: 'Compress, number, watermark, protect or rotate many PDFs at once.', i: 'layers', c: '#e5533d' },
-    { id: 'compare', t: 'Compare PDFs', d: 'See exactly what changed between two versions of a document.', i: 'compare', c: '#e5533d' },
+    { id: 'merge', t: 'Merge PDF', d: 'Combine several PDFs into one, in the order you want.', i: 'merge' },
+    { id: 'split', t: 'Split PDF', d: 'By ranges, every N pages, or automatically by chapter.', i: 'split' },
+    { id: 'organize', t: 'Organize pages', d: 'Reorder, delete, extract or add pages.', i: 'grid' },
+    { id: 'rotate', t: 'Rotate PDF', d: 'Rotate all pages or just the ones you choose.', i: 'rot-r' },
+    { id: 'batch', t: 'Batch process', d: 'Compress, number, watermark, protect or rotate many PDFs at once.', i: 'layers' },
+    { id: 'compare', t: 'Compare PDFs', d: 'See exactly what changed between two versions of a document.', i: 'compare' },
     { sec: 'Optimize and convert' },
-    { id: 'compress', t: 'Compress PDF', d: 'A smaller file, with text just as sharp.', i: 'compress', c: '#2e9e62' },
-    { id: 'pdf2word', t: 'PDF to Word', d: 'An editable .docx with headings and paragraphs.', i: 'word', c: '#2f6bf3' },
-    { id: 'word2pdf', t: 'Word to PDF', d: 'Turn a Word document into a PDF.', i: 'pdf', c: '#2f6bf3' },
-    { id: 'img2pdf', t: 'Images to PDF', d: 'Photos or scans (JPG, PNG) into one PDF, a page per image.', i: 'image', c: '#2f6bf3' },
-    { id: 'ocr', t: 'Recognize text (OCR)', d: 'Scans become text you can select, search and export.', i: 'text', c: '#2e9e62' },
+    { id: 'compress', t: 'Compress PDF', d: 'A smaller file, with text just as sharp.', i: 'compress' },
+    { id: 'pdf2word', t: 'PDF to Word', d: 'An editable .docx with headings and paragraphs.', i: 'word' },
+    { id: 'word2pdf', t: 'Word to PDF', d: 'Turn a Word document into a PDF.', i: 'pdf' },
+    { id: 'img2pdf', t: 'Images to PDF', d: 'Photos or scans (JPG, PNG) into one PDF, a page per image.', i: 'image' },
+    { id: 'ocr', t: 'Recognize text (OCR)', d: 'Scans become text you can select, search and export.', i: 'text' },
     { sec: 'Edit and secure' },
-    { id: 'sign', t: 'Sign', d: 'Your signature, initials, text and the date, anywhere on the page.', i: 'pen', c: '#7c5ce6' },
-    { id: 'edit', t: 'Edit text', d: 'Change the words already in the PDF.', i: 'edit', c: '#7c5ce6' },
-    { id: 'whiteout', t: 'Whiteout', d: 'Cover text or anything on the page with a white box, then type over it.', i: 'whiteout', c: '#7c5ce6' },
-    { id: 'markup', t: 'Highlight & notes', d: 'Highlight, underline or strike out text, and add comments.', i: 'highlight', c: '#7c5ce6' },
-    { id: 'draw', t: 'Draw', d: 'Pen, checkmarks, crosses, arrows and shapes.', i: 'draw', c: '#7c5ce6' },
-    { id: 'watermark', t: 'Watermark', d: 'Text or an image over the pages, like “CONFIDENTIAL”.', i: 'drop', c: '#7c5ce6' },
-    { id: 'numbers', t: 'Page numbers', d: 'Page numbers that skip the cover automatically.', i: 'hash', c: '#7c5ce6' },
-    { id: 'crop', t: 'Crop PDF', d: 'Trim the margins, by hand or detected automatically.', i: 'crop', c: '#7c5ce6' },
-    { id: 'protect', t: 'Protect with password', d: 'AES-256 encryption, with print and copy permissions.', i: 'lock', c: '#d64545' },
-    { id: 'redact', t: 'Redact', d: 'Permanently hide personal IDs, IBANs, emails or any text.', i: 'redact', c: '#d64545' },
+    { id: 'sign', t: 'Sign', d: 'Your signature, initials, text and the date, anywhere on the page.', i: 'pen' },
+    { id: 'edit', t: 'Edit text', d: 'Change the words already in the PDF.', i: 'edit' },
+    { id: 'whiteout', t: 'Whiteout', d: 'Cover text or anything on the page with a white box, then type over it.', i: 'whiteout' },
+    { id: 'markup', t: 'Highlight & notes', d: 'Highlight, underline or strike out text, and add comments.', i: 'highlight' },
+    { id: 'draw', t: 'Draw', d: 'Pen, checkmarks, crosses, arrows and shapes.', i: 'draw' },
+    { id: 'watermark', t: 'Watermark', d: 'Text or an image over the pages, like “CONFIDENTIAL”.', i: 'drop' },
+    { id: 'numbers', t: 'Page numbers', d: 'Page numbers that skip the cover automatically.', i: 'hash' },
+    { id: 'crop', t: 'Crop PDF', d: 'Trim the margins, by hand or detected automatically.', i: 'crop' },
+    { id: 'protect', t: 'Protect with password', d: 'AES-256 encryption, with print and copy permissions.', i: 'lock' },
+    { id: 'redact', t: 'Redact', d: 'Permanently hide personal IDs, IBANs, emails or any text.', i: 'redact' },
   ];
   const VIEW_TOOLS = ['merge', 'word2pdf', 'img2pdf', 'batch', 'compare'];
   const startTool = id => VIEW_TOOLS.includes(id) ? setView(id) : openWithTool(id);
@@ -875,15 +876,15 @@ const Tools = (() => {
     for (const id of ids) {
       const t = TOOL_LIST.find(x => x.id === id); if (!t) continue;
       el.append(h('button', { class: 'qtool', title: t.d, onclick: () => startTool(t.id) },
-        h('span', { class: 'qicon', style: `--c:${t.c}` }, ico(t.i)), h('span', { class: 'qlabel' }, t.t)));
+        h('span', { class: 'qicon' }, ico(t.i)), h('span', { class: 'qlabel' }, t.t)));
     }
   }
   function drawToolsView(body) {
     let grid = null;
     for (const t of TOOL_LIST) {
-      if (t.sec) { body.append(h('div', { class: 'tsec' }, t.sec)); grid = h('div', { class: 'toolgrid' }); body.append(grid); continue; }
+      if (t.sec) { grid = h('div', { class: 'toolgrid' }); body.append(h('section', { class: 'tgroup' }, h('h3', { class: 'tsec' }, t.sec), grid)); continue; }
       grid.append(h('button', { class: 'tcard', onclick: () => startTool(t.id) },
-        h('div', { class: 'ticon', style: `background:${t.c}` }, ico(t.i)), h('b', {}, t.t), h('small', {}, t.d)));
+        h('div', { class: 'ticon' }, ico(t.i)), h('b', {}, t.t), h('small', {}, t.d)));
     }
   }
   function run(tool) {

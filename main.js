@@ -90,8 +90,8 @@ if (!app.requestSingleInstanceLock()) {
 // on Windows the native min/max/close buttons are overlaid on it in the app's own colors.
 const HEADER_H = 56;
 const overlay = () => nativeTheme.shouldUseDarkColors
-  ? { color: '#26272b', symbolColor: '#ececef', height: HEADER_H - 1 }
-  : { color: '#ffffff', symbolColor: '#1d1f23', height: HEADER_H - 1 };
+  ? { color: '#1d1d1f', symbolColor: '#ededee', height: HEADER_H - 1 }
+  : { color: '#ffffff', symbolColor: '#18191b', height: HEADER_H - 1 };
 nativeTheme.on('updated', () => { if (!isMac) for (const w of allWins()) try { w.setTitleBarOverlay(overlay()); } catch {} });
 // Light / dark / follow the system — chosen in Settings, remembered in theme.json, applied before the window opens.
 const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
@@ -100,7 +100,7 @@ ipcMain.handle('theme-get', () => nativeTheme.themeSource);
 ipcMain.handle('theme-set', (_e, t) => {
   if (!['light', 'dark', 'system'].includes(t)) return;
   nativeTheme.themeSource = t;
-  for (const w of allWins()) try { w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7'); } catch {}
+  for (const w of allWins()) try { w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#161617' : '#f4f4f5'); } catch {}
   fs.mkdir(path.dirname(themeFile()), { recursive: true }).then(() => fs.writeFile(themeFile(), JSON.stringify({ theme: t }))).catch(() => {});
 });
 let quitting = false;
@@ -164,7 +164,7 @@ function createWindow({ hidden = false, open = null, bounds = null, isSpare = fa
   const w = new BrowserWindow({
     width: 1320, height: 880, minWidth: 420, minHeight: 360, ...(bounds || {}),
     title: APP_NAME,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#f4f5f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#161617' : '#f4f4f5',
     show: false,
     titleBarStyle: 'hidden',
     ...(isMac ? { trafficLightPosition: { x: 18, y: 21 } } : { titleBarOverlay: overlay() }),

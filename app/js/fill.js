@@ -118,9 +118,9 @@ const Fill = (() => {
     return out.slice(0, fq ? 7 : 9);
   }
   // el: a contenteditable span or an <input>. get/set read and replace its text.
-  function attach(el, { get, set, startOpen = false }) {
+  function attach(el, { get, set, box = false }) {      // box: a text box on the page; it is left alone until something is typed
     const show = () => {
-      const q = get().trim(), list = candidates(startOpen && /^text$/i.test(q) ? '' : q);
+      const q = get().trim(), list = box && (!q || q.includes('\n')) ? [] : candidates(q);
       if (!list.length || document.activeElement !== el) { closeSuggest(); return; }
       if (!ac || ac.el !== el) { closeSuggest(); const box = document.createElement('div'); box.className = 'acmenu'; box.addEventListener('pointerdown', e => e.preventDefault()); document.body.append(box); ac = { el, box, active: -1, set }; }
       ac.list = list; ac.active = -1; ac.set = set;
@@ -132,7 +132,7 @@ const Fill = (() => {
         b.append(v, l); b.onclick = () => pick(i);
         ac.box.append(b);
       });
-      const hint = document.createElement('div'); hint.className = 'achint'; hint.textContent = 'Tab to complete · ↑↓ to choose'; ac.box.append(hint);
+      const hint = document.createElement('div'); hint.className = 'achint'; hint.textContent = 'Tab to complete, ↑↓ to choose'; ac.box.append(hint);
       const r = el.getBoundingClientRect(), bh = ac.box.offsetHeight;
       ac.box.style.left = clamp(r.left, 8, innerWidth - ac.box.offsetWidth - 8) + 'px';
       ac.box.style.top = (r.bottom + 6 + bh < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - bh)) + 'px';
@@ -140,7 +140,6 @@ const Fill = (() => {
     const paint = () => ac?.box.querySelectorAll('.acrow').forEach((b, i) => b.classList.toggle('on', i === ac.active));
     const pick = i => { const c = ac?.list[i]; if (!c) return; ac.set(c.value); closeSuggest(); };
     el.addEventListener('input', show);
-    el.addEventListener('focus', () => { if (startOpen) show(); });
     el.addEventListener('blur', () => setTimeout(() => { if (ac?.el === el && document.activeElement !== el) closeSuggest(); }, 0));
     el.addEventListener('keydown', e => {
       if (!ac || ac.el !== el) return;
@@ -152,9 +151,8 @@ const Fill = (() => {
       }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(ac.active >= 0 ? ac.active : 0); }
       else if (e.key === 'Enter' && ac.active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pick(ac.active); }
-      else if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); closeSuggest(); }
+      else if (e.key === 'Escape' && !box) { e.stopImmediatePropagation(); e.preventDefault(); closeSuggest(); }
     }, true);
-    if (startOpen && document.activeElement === el) setTimeout(show, 0);
   }
   addEventListener('resize', closeSuggest);
   document.addEventListener('scroll', e => { if (ac && !ac.box.contains(e.target)) closeSuggest(); }, true);

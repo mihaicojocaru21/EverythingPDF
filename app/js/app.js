@@ -143,11 +143,18 @@ function showEditor(on) {
   $('#home').hidden = on; $('#side').hidden = on; $('#editor').hidden = !on;
   $('#topHome').hidden = on; $('#topEditor').hidden = !on;
 }
+// The marker behind the current page in the sidebar. Placed again whenever the sidebar appears or changes size.
+function placeNavPill() {
+  const on = $('.navitem.on');
+  if (on && on.offsetParent) $('.navpill').style.transform = `translateY(${on.offsetTop}px)`;
+}
+new ResizeObserver(placeNavPill).observe($('#side'));
 const HOME_TOOLS = ['merge', 'word2pdf', 'img2pdf', 'batch', 'compare'];
 function setView(v) {
   state.view = v;
   const nav = HOME_TOOLS.includes(v) ? 'tools' : v;
   $$('.navitem').forEach(n => n.classList.toggle('on', n.dataset.view === nav));
+  placeNavPill();
   refreshHome();
 }
 const fmtSize = b => b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
@@ -164,7 +171,22 @@ const folderOf = p => (p && !p.startsWith('mem:')) ? p.replace(/[\\/][^\\/]*$/, 
 
 let homeReq = 0;
 const QUICK_TOOLS = ['sign', 'merge', 'split', 'compress', 'pdf2word', 'word2pdf', 'protect', 'ocr'];
-const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : 'Good evening'; };
+// Home's sheet of paper: the user's newest signature (or their name in the chosen signature font) on the line, with today's date.
+// The signature is written in once, when the window first shows Home.
+let sheetWritten = false;
+function drawSheet() {
+  const box = $('.sheetsig'); if (!box) return;
+  const sig = loadLib()[0], name = Fill.values().name;
+  box.innerHTML = '';
+  if (sig) box.append(Object.assign(new Image(), { src: sig.src, alt: 'Your signature' }));
+  else if (name) {
+    const f = store.get('font', 'Great Vibes'), s = document.createElement('span'); s.textContent = fixText(name, f); s.style.fontFamily = `"${f}"`; box.append(s);
+    document.fonts.load(`46px "${f}"`, name).then(() => { const k = (box.clientWidth - 16) / (s.offsetWidth - 16); if (k < 1) s.style.fontSize = Math.floor(46 * k) + 'px'; });
+  }
+  $('.sheetdate').textContent = formatDate(Date.now(), dateFormat());
+  $('.sheetcap.a').textContent = sig ? 'Your signature' : 'Add your signature';
+  if (!sheetWritten && (sig || name)) { sheetWritten = true; box.classList.add('write'); }
+}
 const esc = s => String(s).replace(/[<&>"]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Home (recent) and starred share one layout; the static part is built once per view so the
@@ -173,23 +195,25 @@ function buildLibrary(body, v) {
   body.innerHTML = ''; body.dataset.view = v;
   if (v === 'recent') {
     body.insertAdjacentHTML('beforeend', `
-      <section class="hero">
-        <div class="herotext"><h1></h1><p>Sign, edit and convert PDFs. Everything stays on your computer.</p></div>
-        <div class="drop" role="button" tabindex="0">
-          <div class="dropicon">${icon('upload')}</div>
-          <div class="droptext"><b>Drop a PDF here</b><span>or choose one from your computer</span></div>
-          <div class="dropcta"><span class="btn primary">${icon('open')}<span>Open File</span></span><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
+      <section class="desk">
+        <div>
+          <h1>Sign and edit PDFs on your own computer</h1>
+          <p>Drop a file anywhere in this window, or open one. Your documents are never uploaded.</p>
+          <div class="deskact"><button class="btn primary" data-act="open">${icon('open')}<span>Open file</span></button><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
         </div>
+        <div class="sheetwrap"><button class="sheet" data-act="sheet" title="My Signatures">
+          <span class="sheetsig"></span><i class="sheetline a"></i><span class="sheetcap a"></span>
+          <span class="sheetdate"></span><i class="sheetline b"></i><span class="sheetcap b">Date</span>
+        </button></div>
       </section>
       <section class="quick">
-        <div class="sechead"><h2>Quick tools</h2><button class="link" data-act="tools">All tools${icon('arrow')}</button></div>
+        <div class="sechead"><h2>Quick tools</h2><button class="link" data-act="tools">All tools</button></div>
         <div class="qgrid"></div>
       </section>`);
-    $('.herotext h1', body).textContent = greeting();
+    drawSheet();
     Tools.drawQuickTools($('.qgrid', body), QUICK_TOOLS);
-    const drop = $('.drop', body);
-    drop.onclick = openDialog;
-    drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog(); } };
+    $('[data-act="open"]', body).onclick = openDialog;
+    $('[data-act="sheet"]', body).onclick = () => loadLib().length ? setView('signatures') : openModal(null);
     $('[data-act="tools"]', body).onclick = () => setView('tools');
   }
   body.insertAdjacentHTML('beforeend', `
@@ -219,7 +243,7 @@ async function refreshHome() {
   if (['recent', 'starred'].includes(v)) {
     $('#homeActions').innerHTML = '';
     if (body.dataset.view !== v) buildLibrary(body, v);
-    else if (v === 'recent') $('.herotext h1', body).textContent = greeting();
+    else if (v === 'recent') drawSheet();
     return fillLibrary();
   }
   const req = ++homeReq;
@@ -341,7 +365,7 @@ function stashActive() {
   if (!onHome() && state.pages.length) activeTab.anchor = captureAnchor();
 }
 function leaveDocument() {             // hide the current document (it stays open in its tab)
-  stopPlacing(); closePop(); Annot.setTool(null); Annot.setEdit(false);
+  typing?.finish(); stopPlacing(); closePop(); Annot.setTool(null); Annot.setEdit(false);
   if (typeof Tools !== 'undefined') Tools.closeAll();
   OCR.reset(); Nav.reset(); Fill.closeSuggest(); Search.reset();
   stashActive();
@@ -711,47 +735,41 @@ function goToPage(n) {
   const p = state.pages[clamp(n, 1, state.pages.length) - 1]; if (!p) return;
   viewer.scrollTo({ top: p.el.offsetTop - 16, behavior: 'smooth' });
 }
-function overPdfText(page, x, y) {
-  for (const sp of page.querySelectorAll('.textLayer span')) {
-    if (!sp.textContent.trim()) continue;
-    const r = sp.getBoundingClientRect();
-    if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return true;
-  }
-  return false;
-}
-function selectWordAt(x, y) {
-  const r = document.caretRangeFromPoint?.(x, y); if (!r || !r.startContainer.parentElement?.closest('.textLayer')) return;
-  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-  sel.modify('move', 'backward', 'word'); sel.modify('extend', 'forward', 'word');
-  // keep trailing spaces out of the selection
-  const t = String(sel); if (/\s$/.test(t) && sel.focusOffset > 0) sel.extend(sel.focusNode, sel.focusOffset - (t.length - t.trimEnd().length));
-}
 // what was selected or being typed when the click began: such a click only deselects (or finishes typing)
-let downAt = null, downHad = false;
+let downAt = null, downHad = false, downMarked = false;
 viewer.addEventListener('pointerdown', e => {
   downAt = e.button === 0 ? [e.clientX, e.clientY] : null;
+  downMarked = !typing && !!String(getSelection()).trim();      // words were selected: a click on an empty spot only clears that
   downHad = state.sel != null || !!document.querySelector('.item .txt[contenteditable="true"]');
 }, true);
 viewer.addEventListener('click', e => {
   if (state.pending || e.target.closest('.item')) return;
   const had = downHad; downHad = false;
   select(null);
-  // a plain click on the page (not a drag, not text selection, no tool open) starts a text box there
+  // a plain click on the page: not a drag, not a text selection, no tool open
   const page = e.target.closest('.page');
-  if (!page || had || e.detail > 1 || Annot.active() || state.mode || state.encrypted || !downAt || store.get('clickToText', true) === false) return;
-  if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || String(getSelection()).trim()) return;
+  if (!page || Annot.active() || state.mode || !downAt) return;
+  if (e.detail > 1) { Annot.selectText(e, true); return; }            // double-click: the whole line
+  if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || e.shiftKey || (!downMarked && String(getSelection()).trim())) return;      // a click inside a selection picks the word there
   if (e.target.closest('a, .ffield, input, select, textarea, button')) return;
-  // a click on the document's own words selects that word (Highlight / Copy appear); new text only goes on empty spots
-  if (overPdfText(page, e.clientX, e.clientY)) { selectWordAt(e.clientX, e.clientY); return; }
+  pageClick(e, page, had || downMarked);
+});
+// A click on the document's own words selects the one clicked (Highlight and Copy appear). On an empty spot it starts a new text,
+// or only finishes what was going on.
+async function pageClick(e, page, had) {
   const pageIdx = +page.dataset.i, pg = state.pages[pageIdx], r = page.getBoundingClientRect();
   const px = (e.clientX - r.left) / state.scale, py = (e.clientY - r.top) / state.scale;
-  const fs = suggestFontSize(pageIdx, py), before = snap();
-  const it = { id: ++uid, page: pageIdx, type: 'text', text: 'Text', fontSize: fs, ...textStyleDefaults(), w: 0, h: 0, x: px, y: py - fs * 0.62, fresh: true };
+  if (await Annot.selectText(e) || had || state.pages[pageIdx] !== pg || typing) return;
+  if (state.encrypted || store.get('clickToText', true) === false) return;
+  newText(pageIdx, px, py);
+}
+// An empty text box where the page was clicked, ready to type in. Left empty, it goes away again.
+function newText(pageIdx, x, y) {
+  const pg = state.pages[pageIdx], fs = suggestFontSize(pageIdx, y), before = snap();
+  const it = { id: ++uid, page: pageIdx, type: 'text', text: '', fontSize: fs, ...textStyleDefaults(), w: 0, h: 0, x: clamp(x, 0, pg.w - fs), y: clamp(y - fs * 0.62, 0, Math.max(0, pg.h - fs * 1.25)), fresh: true };
   state.items.push(it); state.sel = it.id; renderItems();
-  it.x = clamp(it.x, 0, Math.max(0, pg.w - it.w)); it.y = clamp(it.y, 0, Math.max(0, pg.h - it.h));
-  positionItems();
   editText($(`.item[data-id="${it.id}"]`), it, before);
-});
+}
 let scrollRaf = 0;
 viewer.addEventListener('scroll', () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updatePager(); }); }, { passive: true });
 viewer.addEventListener('wheel', e => {
@@ -878,6 +896,38 @@ const textFont = (it, px) => `${it.italic ? 'italic ' : ''}${it.bold ? 700 : 400
 const wordGap = it => it.wordGap && it.font === it.pdfFont ? it.wordGap : 0;      // Edit Text: extra space between words, in ems
 const shownText = it => fixText(it.text, it.font);
 const textPad = it => it.bg ? [it.fontSize * 0.2, it.fontSize * 0.08] : [0, 0];
+// it.wrap: the width of the box in points, once it has one. Until then a line is as long as its text.
+const textCtx = document.createElement('canvas').getContext('2d');
+function textWidth(it, str) {
+  textCtx.font = textFont(it, 100); textCtx.textRendering = 'geometricPrecision'; textCtx.wordSpacing = wordGap(it) * 100 + 'px';
+  return textCtx.measureText(str).width * it.fontSize / 100;
+}
+// The lines as shown on the page and as saved: both use this, so they always break at the same words.
+function textLines(it) {
+  const lines = shownText(it).split('\n'); if (!it.wrap) return lines;
+  const max = it.wrap - 2 * textPad(it)[0] + 0.02, out = [];
+  for (const line of lines) {
+    let cur = '';
+    for (let tok of line.match(/\s+|[^\s-]+-+(?=\S)|\S+?(?=\s|$)/g) || []) {
+      if (/^\s/.test(tok)) { cur += tok; continue; }
+      if (cur.trim() && textWidth(it, cur + tok) > max) { out.push(cur.trimEnd()); cur = ''; }
+      while (tok.length > 1 && textWidth(it, cur + tok) > max) {        // one word wider than the box
+        let n = tok.length - 1; while (n > 1 && textWidth(it, cur + tok.slice(0, n)) > max) n--;
+        out.push(cur + tok.slice(0, n)); tok = tok.slice(n); cur = '';
+      }
+      cur += tok;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+// text that would run off the page gets a width instead, up to the page's edge
+function keepOnPage(it) {
+  const pg = state.pages[it.page]; if (!pg) return;
+  const room = pg.w - it.x;
+  if (it.wrap) it.wrap = Math.min(it.wrap, room);
+  else if (Math.max(...shownText(it).split('\n').map(l => textWidth(it, l))) + 2 * textPad(it)[0] > room) it.wrap = room;
+}
 function textStyleDefaults() {
   const s = store.get('textStyle', {}), o = {};
   for (const k of TEXT_PROPS) o[k] = s[k] !== undefined ? s[k] : TEXT_DEFAULTS[k];
@@ -901,12 +951,15 @@ function rememberText(it) {
   if (PdfFonts.has(s.font)) s.font = PdfFonts.get(s.font).like;           // a PDF's own font belongs to that document
   store.set('textStyle', s);
 }
-// Size for new text: match the document's own text around the click; else what you used last; else ~14 pt on A4.
+// Size for new text: the one picked by hand in this document; else the size of the document's own text nearest the click;
+// else what was used last; else 14 pt on A4.
+const pickedSize = new WeakMap();          // tab → size
 function suggestFontSize(pageIdx, y) {
-  const pg = state.pages[pageIdx];
-  const near = (pg.textSizes || []).filter(t => Math.abs(t.y - y) < 120).map(t => t.size).sort((a, b) => a - b);
-  if (near.length >= 2) return clamp(Math.round(near[near.length >> 1] * 1.25 * 2) / 2, 8, 50);
-  const ratio = store.get('textStyle', {}).ratio || 0.03;
+  const pg = state.pages[pageIdx], picked = activeTab && pickedSize.get(activeTab);
+  if (picked) return picked;
+  const near = (pg.textSizes || []).map(t => ({ d: Math.abs(t.y - y), size: t.size })).filter(t => t.d < 120).sort((a, b) => a.d - b.d).slice(0, 5).map(t => t.size).sort((a, b) => a - b);
+  if (near.length) return clamp(Math.round(near[near.length >> 1] * 2) / 2, 6, 50);
+  const ratio = store.get('textStyle', {}).ratio || 0.0235;
   return clamp(Math.round(pg.w * ratio * 2) / 2, 7, 72);
 }
 async function cacheTextSizes(p) {        // positions/sizes of the page's own text, for suggestFontSize
@@ -922,13 +975,14 @@ async function cacheTextSizes(p) {        // positions/sizes of the page's own t
 }
 /* ---------- text formatting bar (shown above the selected text) ---------- */
 let fontMenuEl = null;
+const el0 = it => $(`.item[data-id="${it.id}"] .txt`);
 function closeFontMenu() { fontMenuEl?.remove(); fontMenuEl = null; }
 document.addEventListener('pointerdown', e => { if (fontMenuEl && !e.target.closest('.fontmenu') && !e.target.closest('.tfont')) closeFontMenu(); }, true);
 function openFontMenu(anchor, it, onPick) {
   if (fontMenuEl) { closeFontMenu(); return; }
   const m = document.createElement('div'); m.className = 'fontmenu';
-  m.addEventListener('pointerdown', e => e.stopPropagation());
-  const sample = shownText(it).split('\n')[0].slice(0, 28) || 'Text';
+  m.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });      // the text keeps the focus
+  const sample = (typing?.it === it ? el0(it).innerText : shownText(it)).trim().split('\n')[0].slice(0, 28) || 'Text';
   const own = PdfFonts.get(it.pdfFont);
   for (const o of [...(own ? [{ group: 'This document' }, { f: own.key, label: own.label || 'Original font' }] : []), ...TEXT_FONTS]) {
     if (o.group) { const hd = document.createElement('div'); hd.className = 'fmhead'; hd.textContent = o.group; m.append(hd); continue; }
@@ -948,21 +1002,27 @@ function openFontMenu(anchor, it, onPick) {
 }
 // ⌘/Ctrl + B / I / U on a text box
 const styleKey = e => ((isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) ? { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()] : null;
+let typing = null;                       // the text box being typed in: { it, finish(), changed }
+function commitText(it, before) { if (typing?.it === it) typing.changed = true; else commit(before); }
 function setTextProp(el, it, k, v) {
   if (it[k] === v) return;
   const before = snap(); it[k] = v;
   const own = PdfFonts.get(it.font);
   if (own && k === 'font') { it.bold = own.bold; it.italic = own.italic; }                              // back to the original
   else if (own && ((k === 'bold' && own.bold && !v) || (k === 'italic' && own.italic && !v))) it.font = own.like;   // a bold font has no regular letters
-  if (k === 'font') { const t = el.firstChild; if (t.contentEditable !== 'true') t.textContent = shownText(it); }
-  place(el, it); rememberText(it); commit(before);
+  keepOnPage(it); place(el, it); rememberText(it); commitText(it, before);
   el.querySelector('.tbar')?.refresh();
 }
 function textBar(el, it) {
   const bar = document.createElement('div'); bar.className = 'tbar';
-  bar.addEventListener('pointerdown', e => { if (!['INPUT', 'SELECT'].includes(e.target.tagName)) e.preventDefault(); e.stopPropagation(); });   // keep focus in the text while editing
+  bar.addEventListener('pointerdown', e => {              // keep focus in the text while editing
+    if (!['INPUT', 'SELECT'].includes(e.target.tagName)) e.preventDefault();
+    if (!e.target.closest('.tgrip')) e.stopPropagation();
+    if (!e.target.closest('.tdrop')) closeDrops();
+  });
   bar.addEventListener('click', e => e.stopPropagation());
   const mk = (tag, cls, title) => { const b = document.createElement(tag); if (cls) b.className = cls; if (title) b.title = title; return b; };
+  const drops = [], closeDrops = () => drops.forEach(d => d.classList.remove('open'));
   const btn = (html, title, fn, cls = '') => { const b = mk('button', cls, title); b.innerHTML = html; b.onclick = fn; return b; };
   const sep = () => mk('i', 'tsep');
   const set = (k, v) => setTextProp(el, it, k, v);
@@ -972,8 +1032,8 @@ function textBar(el, it) {
   const fontName = mk('span', 'tfname'); fontBtn.append(fontName); fontBtn.insertAdjacentHTML('beforeend', icon('down'));
   // size
   const sizeIn = mk('input', 'tsizein', 'Text size (pt)'); sizeIn.type = 'text'; sizeIn.inputMode = 'decimal';
-  const setSize = fs => { const before = snap(); it.fontSize = clamp(Math.round(fs * 2) / 2, 5, 120); place(el, it); rememberText(it); commit(before); bar.refresh(); };
-  sizeIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); sizeIn.blur(); } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setSize(it.fontSize + (e.key === 'ArrowUp' ? 1 : -1)); } };
+  const setSize = fs => { const before = snap(); it.fontSize = clamp(Math.round(fs * 2) / 2, 5, 120); keepOnPage(it); place(el, it); rememberText(it); if (activeTab) pickedSize.set(activeTab, it.fontSize); commitText(it, before); bar.refresh(); };
+  sizeIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); if (typing?.it === it) el.firstChild.focus(); else sizeIn.blur(); } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setSize(it.fontSize + (e.key === 'ArrowUp' ? 1 : -1)); } };
   sizeIn.onchange = () => { const v = parseFloat(sizeIn.value.replace(',', '.')); if (v > 0) setSize(v); else bar.refresh(); };
   const sizeBox = mk('span', 'tsizebox');
   sizeBox.append(btn(icon('minus'), 'Smaller', () => setSize(it.fontSize / 1.12), 'tstep'), sizeIn, btn(icon('plus'), 'Larger', () => setSize(it.fontSize * 1.12), 'tstep'));
@@ -994,8 +1054,17 @@ function textBar(el, it) {
   // background
   const bgBtns = TEXT_BGS.map(([c, t]) => { const b = btn('', t, () => set('bg', c), 'tbg' + (c ? '' : ' none')); if (c) b.style.background = c; b.dataset.c = c || ''; return b; });
 
-  bar.append(fontBtn, sep(), sizeBox, sep(), bB, bI, bU, sep(), ...aligns, sep(), ...colorBtns, custom, sep(), mk('span', 'tlab'), ...bgBtns);
-  bar.querySelector('.tlab').textContent = 'Background';
+  // a button that opens a small panel over the bar
+  const drop = (html, title, cls, ...kids) => {
+    const d = mk('span', 'tdrop'), p = mk('span', 'tpanel'); p.append(...kids);
+    d.append(btn(html, title, () => { const open = d.classList.contains('open'); closeDrops(); d.classList.toggle('open', !open); }, cls), p); drops.push(d); return d;
+  };
+  const row = (label, ...kids) => { const r = mk('span', 'trow2'), l = mk('span', 'tlab'); l.textContent = label; r.append(l, ...kids); return r; };
+  const colorDrop = drop('<i class="tdot"></i>', 'Color', 'tcolbtn', ...colorBtns, custom);
+  const moreDrop = drop(icon('more'), 'Alignment and background', 'ttog', row('Align', ...aligns), row('Background', ...bgBtns));
+  moreDrop.classList.add('tmoredrop');
+  bar.append(btn(icon('grip'), 'Drag to move', () => {}, 'tgrip'), fontBtn, sizeBox, sep(), bB, bI, bU, colorDrop, moreDrop, sep(),
+    btn(icon('copy'), 'Duplicate', () => duplicateText(it), 'ttog'), btn(icon('trash'), 'Delete', () => removeItem(it.id), 'ttog tdel'));
 
   bar.refresh = () => {
     const f = it.font || 'Inter';
@@ -1005,6 +1074,7 @@ function textBar(el, it) {
     aligns.forEach(b => b.classList.toggle('on', b.dataset.a === (it.align || 'left')));
     const known = TEXT_COLORS.includes(it.color);
     colorBtns.forEach(b => b.classList.toggle('on', b.dataset.c === it.color));
+    colorDrop.querySelector('.tdot').style.background = it.color || '#111111';
     custom.classList.toggle('on', !known); custom.style.setProperty('--cc', known ? 'transparent' : it.color);
     if (/^#[0-9a-f]{6}$/i.test(it.color || '')) picker.value = it.color;
     bgBtns.forEach(b => b.classList.toggle('on', b.dataset.c === (it.bg || '')));
@@ -1015,10 +1085,19 @@ function textBar(el, it) {
     const sel = document.createElement('select'); sel.title = 'Date format';
     for (const f of DATE_FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.f(new Date(it.date)); sel.append(o); }
     sel.value = it.fmt;
-    sel.onchange = () => { const before = snap(); it.fmt = sel.value; it.text = formatDate(it.date, it.fmt); el.firstChild.textContent = shownText(it); place(el, it); store.set('dateFormat', it.fmt); commit(before); };
+    sel.onchange = () => { const before = snap(); it.fmt = sel.value; it.text = formatDate(it.date, it.fmt); place(el, it); store.set('dateFormat', it.fmt); commitText(it, before); if (typing?.it === it) typing.finish(); };
     bar.append(sel);
   }
   return bar;
+}
+
+function duplicateText(it) {
+  if (typing?.it === it) typing.finish();
+  if (!state.items.includes(it)) return;                  // it was still empty
+  const before = snap(), pg = state.pages[it.page], c = { ...it, id: ++uid };
+  delete c.cover;                                         // the document's own words are covered once
+  c.y = clamp(it.y + it.h + 2, 0, Math.max(0, pg.h - it.h));
+  state.items.push(c); state.sel = c.id; renderItems(); commit(before);
 }
 
 function renderItems() {
@@ -1031,7 +1110,7 @@ function renderItems() {
     else if (it.type === 'redact') { el.title = 'Redacted area'; }
     else if (Annot.TYPES.has(it.type)) Annot.render(el, it);
     else {
-      const t = document.createElement('span'); t.className = 'txt'; t.textContent = shownText(it);
+      const t = document.createElement('span'); t.className = 'txt';
       el.append(t);
     }
     const rs = document.createElement('div'); rs.className = 'rs'; rs.title = 'Drag to resize';
@@ -1039,7 +1118,7 @@ function renderItems() {
     del.addEventListener('pointerdown', e => e.preventDefault());        // the text being typed keeps the focus, so the click still finds it
     del.addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
     el.append(rs, del);
-    if (it.type === 'text') { el.append(textBar(el, it)); el.addEventListener('dblclick', e => { if (!e.target.closest('.tbar, .del') && !el.querySelector('[contenteditable="true"]')) editText(el, it, undefined, 'end'); }); }
+    if (it.type === 'text') { el.classList.add('text'); const rw = document.createElement('div'); rw.className = 'rw'; rw.title = 'Drag to set the width'; el.append(rw, textBar(el, it)); }
     if (it.cover) Annot.renderCover(pg, it);
     pg.layer.append(el);
     place(el, it);
@@ -1055,7 +1134,10 @@ function place(el, it) {
   el.style.left = it.x * s + 'px'; el.style.top = it.y * s + 'px';
   if (BOX_TYPES.has(it.type)) { el.style.width = it.w * s + 'px'; el.style.height = it.h * s + 'px'; if (Annot.TYPES.has(it.type)) Annot.place(el, it, s); }
   else {
-    styleTxt(el.firstChild, it, s);
+    const t = el.firstChild, live = typing?.it === it, pg = state.pages[it.page];
+    if (!live) { const d = textLines(it).join('\n'); if (t.textContent !== d) t.textContent = d; }
+    styleTxt(t, it, s);
+    Object.assign(t.style, { whiteSpace: live ? 'pre-wrap' : 'pre', width: it.wrap ? it.wrap * s + 'px' : live ? 'max-content' : 'auto', maxWidth: live && !it.wrap && pg ? (pg.w - it.x) * s + 'px' : 'none' });
     it.w = el.offsetWidth / s; it.h = el.offsetHeight / s;
     if (it.cover) Annot.placeCover(it, s);
     if (el.classList.contains('sel')) fitBar(el);
@@ -1063,14 +1145,14 @@ function place(el, it) {
 }
 function interact(el, it) {
   el.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.tbar') || e.target.closest('.notepop') || el.querySelector('[contenteditable="true"]')) return;
+    const live = typing?.it === it, handle = e.target.closest('.rs, .rw, .tgrip');
+    if (e.button !== 0 || e.target.closest('.del') || e.target.closest('.notepop') || (!handle && (live || e.target.closest('.tbar')))) return;
     e.preventDefault(); e.stopPropagation();
-    const wasSel = state.sel === it.id;                  // a second click on selected text starts editing it
-    select(it.id); viewer.focus({ preventScroll: true });
+    if (!live) { viewer.focus({ preventScroll: true }); select(it.id); }      // moved by its handles, the text being typed keeps the cursor
     if (it.type === 'mark') return;                      // highlights stay on their words
-    const resize = e.target.classList.contains('rs');
+    const widen = e.target.classList.contains('rw'), resize = widen || e.target.classList.contains('rs');
     const sx = e.clientX, sy = e.clientY, before = snap().filter(i => !i.fresh);      // fresh: the document's own text, just picked up
-    const o = { x: it.x, y: it.y, w: it.w, h: it.h, fs: it.fontSize };
+    const o = { x: it.x, y: it.y, w: it.w, h: it.h, fs: it.fontSize, wrap: it.wrap };
     const pg = state.pages[it.page];
     let moved = false, raf = 0, last = null;
     el.setPointerCapture(e.pointerId); el.classList.add('drag');
@@ -1085,7 +1167,11 @@ function interact(el, it) {
           else { it.w = clamp(o.w + dx, 4, pg.w - o.x); it.h = clamp(o.h + dy, 4, pg.h - o.y); }
         }
         else if (it.type === 'note') return;
-        else it.fontSize = clamp(o.fs * (o.w + dx) / o.w, 5, 96);
+        else if (widen) it.wrap = clamp(o.w + dx, Math.min(it.fontSize * 2, pg.w - o.x), pg.w - o.x);
+        else {
+          it.fontSize = clamp(o.fs * Math.min(o.w + dx, pg.w - o.x) / o.w, 5, 96);
+          if (o.wrap) it.wrap = o.wrap * it.fontSize / o.fs;
+        }
       } else {
         it.x = clamp(o.x + dx, 0, Math.max(0, pg.w - it.w));
         it.y = clamp(o.y + dy, 0, Math.max(0, pg.h - it.h));
@@ -1093,16 +1179,16 @@ function interact(el, it) {
       }
       place(el, it);
     };
-    const move = ev => { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 2) moved = true; last = ev; if (!raf) raf = requestAnimationFrame(apply); };
+    const move = ev => { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true; if (!moved) return; last = ev; if (!raf) raf = requestAnimationFrame(apply); };
     const up = () => {
       el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.removeEventListener('lostpointercapture', up);
       el.classList.remove('drag');
       requestAnimationFrame(() => Annot.clearGuides());
       if (raf) { cancelAnimationFrame(raf); apply(); }
-      if (moved && resize && it.type === 'text') { rememberText(it); const l = el.querySelector('.tsize'); if (l) l.textContent = Math.round(it.fontSize) + ' pt'; }
-      if (moved) { delete it.fresh; commit(before); }
+      if (moved && resize && !widen && it.type === 'text') { it.fontSize = Math.round(it.fontSize * 2) / 2; place(el, it); rememberText(it); if (activeTab) pickedSize.set(activeTab, it.fontSize); el.querySelector('.tbar').refresh(); }
+      if (moved) { if (!live) delete it.fresh; commitText(it, before); }
       else if (it.type === 'note' && !resize) Annot.openNote(el, it);
-      else if (it.type === 'text' && !resize && wasSel) editText(el, it, undefined, 'end');
+      else if (it.type === 'text' && !handle) editText(el, it, undefined, { x: sx, y: sy });      // a click edits, a drag moves
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);   // an interrupted drag ends where it is, and can be undone
   });
@@ -1111,47 +1197,74 @@ function interact(el, it) {
 // ⌘/Ctrl+S, P (and Shift+S) still reach the app while typing in a text box or form field
 const appShortcut = e => (e.metaKey || e.ctrlKey) && !e.altKey && /^[sp]$/i.test(e.key);
 function editText(el, it, placedBefore, caret) {
-  const t = el.firstChild, before = placedBefore || snap(), old = it.text;
-  t.contentEditable = 'true'; t.focus();
-  const r = document.createRange(); r.selectNodeContents(t); if (caret === 'end') r.collapse(false);
-  else if (caret) {                                       // {x, y}: where the text was clicked
+  if (typing) typing.finish();
+  const t = el.firstChild, before = placedBefore || snap(), old = it.text, off = new AbortController(), on = (n, f) => t.addEventListener(n, f, { signal: off.signal });
+  const me = typing = { it, changed: false, finish: () => done() };
+  const pg = state.pages[it.page], blank = () => t.classList.toggle('blank', !t.innerText.replace(/\n$/, ''));
+  t.textContent = shownText(it); t.contentEditable = 'true'; t.spellcheck = false; blank(); place(el, it); t.focus({ preventScroll: true });
+  const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
+  if (caret?.x != null) {                                 // where the text was clicked
     const c = document.caretRangeFromPoint(caret.x, caret.y);
-    if (c && t.contains(c.startContainer)) { r.setStart(c.startContainer, c.startOffset); r.collapse(true); } else r.collapse(false);
+    if (c && t.contains(c.startContainer)) { r.setStart(c.startContainer, c.startOffset); r.collapse(true); }
   }
   const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   const done = () => {
-    t.contentEditable = 'false';
+    if (typing !== me) return;
+    typing = null; off.abort();
+    const text = t.innerText.replace(/\n+$/, '');
+    t.contentEditable = 'false'; t.classList.remove('blank');
+    if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+    Fill.closeSuggest(); closeFontMenu();
     if (!state.items.includes(it)) return;                // deleted while typing
-    it.text = t.innerText.replace(/\n+$/, '');
-    Fill.closeSuggest(); if (!it.date) Fill.remember(it.text);
+    it.text = text;
+    if (!it.date) Fill.remember(it.text);
     const fresh = it.fresh; delete it.fresh;
     if (!it.text.trim() && it.cover) { removeItem(it.id, before); return; }      // all of the document's text deleted
     if (PdfFonts.has(it.font) && it.text !== old) {
       const own = PdfFonts.get(it.font), miss = PdfFonts.missing(it.font, it.text).filter(ch => !old.includes(ch));
       if (miss.length) toast(`This PDF’s font doesn’t include “${miss.join('')}”, so ${own.like} is used for ${miss.length > 1 ? 'them' : 'it'}.`);
     }
-    if (!it.text.trim() || (fresh && it.text === old)) {   // emptied, or a click-made box left as it was → remove it
-      state.items = state.items.filter(i => i.id !== it.id); state.sel = null; renderItems();
+    if (!it.text.trim() || (fresh && it.text === old && !me.changed)) {   // left empty, or the document's own text left as it was → no box
+      state.items = state.items.filter(i => i.id !== it.id); if (state.sel === it.id) state.sel = null;
+      if (it.cover) renderItems(); else el.remove();
       if (!fresh) commit(before);
+      return;
     }
-    else {
-      if (it.text !== old && it.date) { delete it.date; delete it.fmt; renderItems(); }   // edited by hand → plain text
-      else place(el, it);
-      if (it.text !== old || fresh) commit(before);
-    }
+    if (it.text !== old && it.date) { delete it.date; delete it.fmt; el.querySelector('.tbar').replaceWith(textBar(el, it)); }   // edited by hand → plain text
+    keepOnPage(it); place(el, it);
+    it.y = clamp(it.y, 0, Math.max(0, pg.h - it.h)); place(el, it);
+    if (it.text !== old || fresh || me.changed) commit(before);
   };
-  t.addEventListener('blur', done, { once: true });
-  if (!it.date && !t.dataset.ac && (t.dataset.ac = '1')) Fill.attach(t, { get: () => t.innerText, startOpen: /^text$/i.test(it.text), set: v => {
+  on('blur', e => {
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;                                      // the size or color field of its own bar
+    if (document.activeElement === t && !t.innerText.trim()) return;                                 // another window came forward: an empty box waits
+    done();
+  });
+  el.addEventListener('focusout', e => { if (e.target !== t && !el.contains(e.relatedTarget) && !el.contains(document.activeElement)) done(); }, { signal: off.signal });
+  on('input', () => {
+    blank();
+    if (!it.wrap && !it.cover) {                          // typing in the right margin: the box moves left rather than squeeze the words
+      const need = Math.min(150, Math.max(...t.innerText.split('\n').map(l => textWidth(it, l))) + 2 * textPad(it)[0] + 2);
+      if (need > pg.w - it.x) it.x = Math.max(0, pg.w - need);
+    }
+    place(el, it);
+  });
+  on('paste', e => { e.preventDefault(); e.stopPropagation(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')); });
+  if (!it.date && !t.dataset.ac && (t.dataset.ac = '1')) Fill.attach(t, { box: true, get: () => t.innerText, set: v => {
     t.textContent = v;
     const r2 = document.createRange(); r2.selectNodeContents(t); r2.collapse(false); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r2);
-    place(el, it);
+    t.dispatchEvent(new Event('input')); Fill.closeSuggest();
   } });
-  t.addEventListener('keydown', e => {
+  on('keydown', e => {
     const sk = styleKey(e); if (sk) { e.preventDefault(); e.stopPropagation(); setTextProp(el, it, sk, !it[sk]); return; }
-    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); t.blur(); if (e.key === 'Enter') select(null); }
+    // Enter starts a new line; in the document's own text it finishes, because the next line there is another box
+    const finish = e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (it.cover && !e.shiftKey)));
+    if (finish) { e.preventDefault(); done(); if (e.key === 'Enter') select(null); }
+    else if (e.key === 'Enter') { e.preventDefault(); document.execCommand('insertLineBreak'); }
     if (!appShortcut(e)) e.stopPropagation();
   });
 }
+document.fonts.addEventListener('loadingdone', () => { if (state.items.length) positionItems(); });      // measured again with the real letters
 function select(id) {
   state.sel = id;
   $$('.item').forEach(n => n.classList.toggle('sel', n.dataset.id == id));
@@ -1174,7 +1287,9 @@ function removeItem(id, before = snap().filter(i => !i.fresh)) {
   // deleting the document's own text leaves its cover behind; anything else just goes away
   state.items = state.items.flatMap(i => i.id != id ? [i] : i.cover ? [Annot.coverOnly(i)] : []);
   if (state.sel == id) state.sel = null;
-  renderItems(); commit(before);
+  const empty = typing?.it.id == id && typing.it.fresh && !typing.it.cover;      // deleted before it was ever finished: nothing to undo
+  if (typing?.it.id == id) typing.finish();
+  renderItems(); if (!empty) commit(before);
 }
 
 /* ================= placing ================= */
@@ -1185,8 +1300,11 @@ function startPlacing(p) {
   closePop();
   if (state.mode) Tools.closePanel();
   state.pending = p;
-  $('#hint').innerHTML = 'Click on the page to place it · <b>Esc</b> to cancel';
+  const typing = p.type === 'typing';
+  $('#hint').innerHTML = typing ? 'Click where you want to type. Press <b>Esc</b> to stop' : 'Click on the page to place it. Press <b>Esc</b> to cancel';
+  $('#textBtn').classList.toggle('on', typing); viewer.classList.toggle('typing', typing);
   ghost.innerHTML = '';
+  if (typing) { Annot.setTool(null); Annot.setEdit(false, true); state.pending = p; viewer.classList.add('placing'); $('#hint').classList.add('show'); return; }
   if (p.type === 'image') {
     const w = (p.w || sigW()) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
     const img = new Image(); img.src = p.src; ghost.append(img);
@@ -1198,10 +1316,10 @@ function startPlacing(p) {
 }
 function stopPlacing() {
   state.pending = null; ghost.style.display = 'none';
-  viewer.classList.remove('placing'); $('#hint').classList.remove('show');
+  viewer.classList.remove('placing', 'typing'); $('#textBtn').classList.remove('on'); $('#hint').classList.remove('show');
 }
 document.addEventListener('pointermove', e => {
-  if (!state.pending) return;
+  if (!state.pending || state.pending.type === 'typing') return;
   const over = e.target.closest?.('.layer');
   ghost.style.display = over ? 'block' : 'none';
   const w = ghost.offsetWidth, h = ghost.offsetHeight;
@@ -1213,6 +1331,12 @@ function onLayerClick(e) {
   const pageIdx = +e.currentTarget.dataset.page;
   if (!state.pending) { select(null); return; }
   e.stopPropagation();          // keep the new item selected (the viewer deselects on plain clicks)
+  if (state.pending.type === 'typing') {                  // the Text tool stays on; a click outside a text box only finishes it
+    const had = downHad; downHad = false; select(null);
+    const b = e.currentTarget.getBoundingClientRect();
+    if (!had) newText(pageIdx, (e.clientX - b.left) / state.scale, (e.clientY - b.top) / state.scale);
+    return;
+  }
   const r = e.currentTarget.getBoundingClientRect();
   const px = (e.clientX - r.left) / state.scale, py = (e.clientY - r.top) / state.scale;
   const pg = state.pages[pageIdx], p = state.pending, before = snap();
@@ -1229,7 +1353,6 @@ function onLayerClick(e) {
   stopPlacing(); renderItems();
   it.x = clamp(it.x, 0, Math.max(0, pg.w - it.w)); it.y = clamp(it.y, 0, Math.max(0, pg.h - it.h));
   positionItems(); commit(before);
-  if (p.edit) editText($(`.item[data-id="${it.id}"]`), it);
 }
 
 /* ================= signature library + popover ================= */
@@ -1263,7 +1386,7 @@ function openPop() {
   addI.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig, w: INI_W }), 'initials'); };
   irow.append(addI); pop.append(irow);
   const r = $('#signBtn').getBoundingClientRect();
-  pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 6 + 'px';
+  pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 6 + 'px'; pop.style.setProperty('--ox', r.width / 2 + 'px');
   pop.classList.add('show');
 }
 document.addEventListener('pointerdown', e => {
@@ -1422,15 +1545,15 @@ async function useSignature() {
 // Draws a text box exactly as the page shows it (same line box as CSS line-height 1.25), at 4× for print sharpness.
 function textToPng(it) {
   const k = 4, fs = it.fontSize * k, lh = fs * 1.25, f = textFont(it, fs);
-  const lines = shownText(it).split('\n');
+  const lines = textLines(it);
   const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
-  ctx.font = f; ctx.wordSpacing = wordGap(it) * fs + 'px';
+  ctx.font = f; ctx.textRendering = 'geometricPrecision'; ctx.wordSpacing = wordGap(it) * fs + 'px';
   const m = ctx.measureText('Hg'), asc = m.fontBoundingBoxAscent ?? fs * 0.9, desc = m.fontBoundingBoxDescent ?? fs * 0.25;
-  const widths = lines.map(l => ctx.measureText(l).width), maxW = Math.max(1, ...widths);
   const [px, py] = textPad(it).map(v => v * k);
+  const widths = lines.map(l => ctx.measureText(l).width), maxW = Math.max(1, it.wrap ? it.wrap * k - 2 * px : 0, ...widths);
   cv.width = Math.ceil(maxW + 2 * px); cv.height = Math.ceil(lh * lines.length + 2 * py);
   if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(0, 0, cv.width, cv.height); }
-  ctx.font = f; ctx.wordSpacing = wordGap(it) * fs + 'px'; ctx.fillStyle = it.color || '#111111'; ctx.textBaseline = 'alphabetic';
+  ctx.font = f; ctx.textRendering = 'geometricPrecision'; ctx.wordSpacing = wordGap(it) * fs + 'px'; ctx.fillStyle = it.color || '#111111'; ctx.textBaseline = 'alphabetic';
   const ax = { left: 0, center: 0.5, right: 1 }[it.align || 'left'] ?? 0;
   lines.forEach((l, i) => {
     const x = px + (maxW - widths[i]) * ax, base = py + lh * i + (lh - (asc + desc)) / 2 + asc;
@@ -1629,7 +1752,7 @@ $('#saveBtn').onclick = () => savePdf();
 $('#printBtn').onclick = printPdf;
 if (isMac) { $('#saveBtn').title = 'Save (⌘S)'; $('#printBtn').title = 'Print (⌘P)'; }
 $('#signBtn').onclick = () => $('#sigPop').classList.contains('show') ? closePop() : openPop();
-$('#textBtn').onclick = () => startPlacing({ type: 'text', text: 'Text', edit: true });
+$('#textBtn').onclick = () => state.pending?.type === 'typing' ? stopPlacing() : startPlacing({ type: 'typing' });
 const placeDate = fmt => { const now = Date.now(); startPlacing({ type: 'text', text: formatDate(now, fmt), date: now, fmt }); };
 $('#dateBtn').onclick = () => placeDate(dateFormat());
 $('#dateFmtBtn').dataset.menu = '1';

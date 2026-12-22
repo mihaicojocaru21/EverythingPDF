@@ -43,6 +43,7 @@ const RANGES = {
 };
 const FONTS = [
   ['Inter', 'inter', [400, 500, 600]],
+  ['Instrument Sans', 'instrument-sans', [400, 500, 600]],
   ['Great Vibes', 'great-vibes', [400]], ['Allura', 'allura', [400]], ['Alex Brush', 'alex-brush', [400]],
   ['Pinyon Script', 'pinyon-script', [400]], ['Dancing Script', 'dancing-script', [500]], ['Ms Madi', 'ms-madi', [400]],
   ['Whisper', 'whisper', [400]], ['Sacramento', 'sacramento', [400]], ['Parisienne', 'parisienne', [400]], ['Yellowtail', 'yellowtail', [400]],

@@ -123,7 +123,7 @@ const PrintUI = (() => {
     }
     function summary(list) {
       try { list = list || selected(); } catch { list = []; }
-      info.textContent = `${list.length} of ${n} ${n === 1 ? 'page' : 'pages'}` + (o.copies > 1 ? ` · ${o.copies} copies` : '');
+      info.textContent = `${list.length} of ${n} ${n === 1 ? 'page' : 'pages'}` + (o.copies > 1 ? `, ${o.copies} copies` : '');
     }
     mark();
     (async () => {

@@ -122,7 +122,7 @@ const Split = (() => {
     const card = document.createElement('div'); card.className = 'dragcard';
     const th = thumbOf(t);
     card.innerHTML = `<div class="dcwin"><div class="dcbar"><i></i><i></i><i></i><span></span></div><div class="dcpage">${th ? `<img src="${th}">` : icon('pdf')}</div></div>
-      <div class="dchint"><b></b><small>Drop outside to open a new window · on another window to move it there · on the page to view side by side</small></div>`;
+      <div class="dchint"><b></b><small>Drop outside to open a new window, on another window to move it there, or on the page to view side by side</small></div>`;
     card.querySelector('.dcbar span').textContent = card.querySelector('.dchint b').textContent = t.name.replace(/\.pdf$/i, '');
     document.body.append(card);
     return card;

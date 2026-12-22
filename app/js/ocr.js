@@ -116,7 +116,7 @@ const OCR = (() => {
       if (stale()) return;
       if (key) saveCache(key, Object.fromEntries([...state.ocr].filter(([i]) => indices.includes(i)))).catch(() => {});
       const words = [...state.ocr.values()].reduce((a, r) => a + r.lines.reduce((b, l) => b + l.words.length, 0), 0);
-      chip(words ? `Text recognized · ${indices.length} ${indices.length === 1 ? 'page' : 'pages'}` : 'No text found on the scanned pages', { title: 'You can select, copy and search the text; it’s also saved in the PDF.' });
+      chip(words ? `Text recognized, ${indices.length} ${indices.length === 1 ? 'page' : 'pages'}` : 'No text found on the scanned pages', { title: 'You can select, copy and search the text; it’s also saved in the PDF.' });
       setTimeout(() => { if (id === runId) chip(null); }, 6000);
       if (typeof Tools !== 'undefined') Tools.afterReload();
       if (typeof Nav !== 'undefined') Nav.refresh();
@@ -139,7 +139,7 @@ const OCR = (() => {
     }
     if (!todo.length) { if (force) toast('The document already has text; no recognition needed.'); return; }
     if (todo.length > AUTO_LIMIT && !force) {
-      chip(`${todo.length} scanned pages · Recognize text`, { action: () => run(todo), title: 'Start text recognition (OCR)' });
+      chip(`${todo.length} scanned pages, recognize text`, { action: () => run(todo), title: 'Start text recognition (OCR)' });
       return;
     }
     run(todo);

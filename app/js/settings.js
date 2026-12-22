@@ -51,7 +51,7 @@ const Settings = (() => {
     look.append(row('Theme', 'System follows your computer’s light or dark mode.', seg));
 
     const edit = section('Editing');
-    edit.append(row('Click on a page to add text', 'A single click on an open document starts a text box there. Press Enter to apply it.', toggle('clickToText', true)));
+    edit.append(row('Click on a page to add text', 'A single click on an empty spot starts a text box there. Click outside it to finish.', toggle('clickToText', true)));
     // Small / Medium / Large, or Custom: any width in points
     const ss = document.createElement('div'); ss.className = 'setinline';
     const sizeSeg = document.createElement('div'); sizeSeg.className = 'seg sizeseg';
@@ -87,7 +87,7 @@ const Settings = (() => {
       const sx = 168, base = VIEW_H - 46;                          // the signature line, in points
       if (sig) { mark.style.width = w * k + 'px'; mark.style.left = sx * k + 'px'; mark.style.top = (base - w / sig.ratio * 0.8) * k + 'px'; }
       else { mark.style.fontSize = w * 0.26 * k + 'px'; mark.style.left = sx * k + 'px'; mark.style.top = (base - w * 0.3) * k + 'px'; }
-      cap.textContent = `Example on a Letter page · your signature ${w} pt wide (${(w / 72).toFixed(2)} in / ${(w / 72 * 2.54).toFixed(1)} cm)` + (sig ? '' : ' · add a signature to see your own');
+      cap.textContent = `Example on a Letter page, your signature ${w} pt wide (${(w / 72).toFixed(2)} in / ${(w / 72 * 2.54).toFixed(1)} cm)` + (sig ? '' : ', add a signature to see your own');
     }
     const paint0 = paint; paint = () => { paint0(); preview(); };
     requestAnimationFrame(paint); addEventListener('resize', preview);

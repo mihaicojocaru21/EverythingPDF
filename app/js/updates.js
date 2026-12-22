@@ -22,7 +22,7 @@ const Updates = (() => {
       if (card.querySelector('b').textContent === 'Cancelling…') return;
       const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
       card.querySelector('.updbar i').style.width = (s.percent || 0) + '%';
-      card.querySelector('.updbody p').textContent = `${s.percent || 0}%` + (s.total ? ` · ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
+      card.querySelector('.updbody p').textContent = `${s.percent || 0}%` + (s.total ? `, ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
       return;
     }
     close();
@@ -48,7 +48,7 @@ const Updates = (() => {
       h.textContent = 'Downloading the update…';
       const bar = document.createElement('div'); bar.className = 'updbar'; const fill = document.createElement('i'); fill.style.width = (s.percent || 0) + '%'; bar.append(fill);
       const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
-      p.textContent = `${s.percent || 0}%` + (s.total ? ` · ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
+      p.textContent = `${s.percent || 0}%` + (s.total ? `, ${mb(s.got || 0)} of ${mb(s.total)} MB` : '');
       body.append(bar);
       b('Cancel', () => { row.querySelector('button').disabled = true; h.textContent = 'Cancelling…'; U.cancel(); });
     } else if (s.state === 'ready') {

@@ -72,15 +72,13 @@ const Annot = (() => {
       path.setAttribute('fill', 'none'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
       svg.append(path); el.append(svg);
       if (it.kind === 'whiteout') {
-        el.classList.add('whiteout'); el.title = 'Whiteout · double-click to type on it'; el.append(fillBar(it));
+        el.classList.add('whiteout'); el.title = 'Whiteout, double-click to type on it'; el.append(fillBar(it));
         el.addEventListener('dblclick', e => {                      // type the new text right on the box
           if (e.target.closest('.mbar, .del')) return;
           e.stopPropagation();
           const pg = state.pages[it.page], pr = pg.el.getBoundingClientRect(), s = state.scale;
-          const x = (e.clientX - pr.left) / s, y = (e.clientY - pr.top) / s, fs = suggestFontSize(it.page, y), before = snap();
-          const t = { id: ++uid, page: it.page, type: 'text', text: 'Text', fontSize: fs, ...textStyleDefaults(), w: 0, h: 0, x, y: y - fs * 0.62, fresh: true };
-          state.items.push(t); state.sel = t.id; renderItems();
-          editText($(`.item[data-id="${t.id}"]`), t, before);
+          const x = (e.clientX - pr.left) / s, y = (e.clientY - pr.top) / s;
+          newText(it.page, x, y);
         });
       }
     } else if (it.type === 'note') {
@@ -212,7 +210,7 @@ const Annot = (() => {
     viewer.classList.toggle('marking', !!t && ['highlight', 'underline', 'strike'].includes(t.kind));
     const H = { highlight: 'Select text to highlight it', underline: 'Select text to underline it', strike: 'Select text to strike it out', note: 'Click where the note goes',
       ink: 'Draw with the pen', check: 'Click to place a checkmark', cross: 'Click to place a cross', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', whiteout: 'Drag over what you want to cover — double-click a box to type on it' };
-    if (t) { $('#hint').innerHTML = `${H[t.kind]} · <b>Esc</b> to stop`; $('#hint').classList.add('show'); }
+    if (t) { $('#hint').innerHTML = `${H[t.kind]}. Press <b>Esc</b> to stop`; $('#hint').classList.add('show'); }
     else if (!state.pending) $('#hint').classList.remove('show');
     if (t) { closeSelBar(); if (state.pending) stopPlacing(); if (state.mode) Tools.closePanel(); }
     showActive(t?.kind);                                  // last: closing a panel clears the toolbar's highlighted button
@@ -385,6 +383,15 @@ const Annot = (() => {
       for (let k = si; k < Math.min(spans.length, si + 4); k++) if (spans[k].textContent === it.str) { if (widths[idx]) spans[k]._ws = widths[idx]; si = k + 1; break; }
     });
   }
+  // the width of each character of a piece of text, as drawn on the page (r: its box on screen)
+  function spanWidths(sp, r) {
+    const text = sp.textContent, chars = [...text];
+    if (sp._ws?.length === chars.length) { const t = sp._ws.reduce((x, y) => x + y, 0) || 1; return sp._ws.map(v => v * r.width / t); }
+    const layer = sp.closest('.textLayer'), pg = state.pages.find(p => p.el === sp.closest('.page'));
+    if (pg && !layer._glyphTried) { layer._glyphTried = true; attachGlyphs(pg).then(() => { if (!selRaf) selRaf = requestAnimationFrame(drawSelection); }); }
+    const fam = /mono|courier/i.test(sp.style.fontFamily) ? 'monospace' : /serif/i.test(sp.style.fontFamily) && !/sans/i.test(sp.style.fontFamily) ? 'serif' : 'sans-serif';
+    return charWidths({ str: text, w: r.width, ff: fam });
+  }
   function selRects() {
     const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed) return [];
     const range = sel.getRangeAt(0), out = [];
@@ -401,15 +408,7 @@ const Annot = (() => {
       const b = inSpan(range.endContainer, sp) ? offsetIn(range.endContainer, range.endOffset, sp, text.length, true) : text.length;
       if (b <= a) continue;
       const r = sp.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
-      const fam = /mono|courier/i.test(sp.style.fontFamily) ? 'monospace' : /serif/i.test(sp.style.fontFamily) && !/sans/i.test(sp.style.fontFamily) ? 'serif' : 'sans-serif';
-      const chars = [...text];
-      let ws;
-      if (sp._ws?.length === chars.length) { const t = sp._ws.reduce((x, y) => x + y, 0) || 1; ws = sp._ws.map(v => v * r.width / t); }
-      else {
-        ws = charWidths({ str: text, w: r.width, ff: fam });
-        const pg = state.pages.find(p => p.el === sp.closest('.page'));
-        if (pg && !sp.closest('.textLayer')._glyphTried) { sp.closest('.textLayer')._glyphTried = true; attachGlyphs(pg).then(() => { if (!selRaf) selRaf = requestAnimationFrame(drawSelection); }); }
-      }
+      const chars = [...text], ws = spanWidths(sp, r);
       // charWidths works per code point; map the UTF-16 offsets to code points
       const cp = off => [...text.slice(0, off)].length;
       const A = cp(a), B = cp(b);
@@ -468,10 +467,10 @@ const Annot = (() => {
   sb('strike', 'Strike out', () => { if (canEdit()) selectionMarks('strike', lastColor('line', '#c62828')); closeSelBar(); });
   sb('doc', 'Copy', () => { document.execCommand('copy'); closeSelBar(); toast('Copied.'); });
   function closeSelBar() { selbar.hidden = true; }
-  viewer.addEventListener('pointerup', () => setTimeout(() => {
+  function openSelBar() {
     if (onHome() || editMode) return;
     const sel = getSelection();
-    if (!sel.rangeCount || sel.isCollapsed || !String(sel).trim() || !viewer.contains(sel.anchorNode)) { closeSelBar(); return; }
+    if (!sel.rangeCount || sel.isCollapsed || !String(sel).trim() || !viewer.contains(sel.anchorNode) || sel.anchorNode.parentElement?.closest('.item')) { closeSelBar(); return; }
     if (tool && ['highlight', 'underline', 'strike'].includes(tool.kind)) { if (canEdit()) selectionMarks(tool.kind, tool.color); return; }
     if (tool) return;
     const rs = selRects(), nr = sel.getRangeAt(0).getBoundingClientRect();
@@ -479,7 +478,8 @@ const Annot = (() => {
     selbar.hidden = false;
     selbar.style.left = clamp(r.left + r.width / 2 - selbar.offsetWidth / 2, 8, innerWidth - selbar.offsetWidth - 8) + 'px';
     selbar.style.top = (r.top - selbar.offsetHeight - 8 < 60 ? r.bottom + 8 : r.top - selbar.offsetHeight - 8) + 'px';
-  }, 0));
+  }
+  viewer.addEventListener('pointerup', () => setTimeout(openSelBar, 0));
   document.addEventListener('selectionchange', () => { if (!selbar.hidden && getSelection().isCollapsed) closeSelBar(); });
   viewer.addEventListener('scroll', closeSelBar, { passive: true });
 
@@ -492,7 +492,7 @@ const Annot = (() => {
     $('#editBtn').classList.toggle('on', editMode);
     if (editMode) { tool = null; viewer.classList.remove('drawing', 'marking'); showActive(null); closeSelBar(); }
     if (quiet) return;
-    if (editMode) { $('#hint').innerHTML = 'Click text to change it, drag it to move it · <b>Esc</b> to stop'; $('#hint').classList.add('show'); }
+    if (editMode) { $('#hint').innerHTML = 'Click text to change it, drag it to move it. Press <b>Esc</b> to stop'; $('#hint').classList.add('show'); }
     else $('#hint').classList.remove('show');
   }
   $('#editBtn').onclick = () => setEdit(!editMode);
@@ -563,9 +563,14 @@ const Annot = (() => {
   // The pieces of text that are edited as one. PDFs often store a line word by word: neighbours with the same font, size
   // and color, a space apart at most, belong together.
   const runCache = new WeakMap();                          // pdf.js page → runs
-  async function textRuns(i) {
-    const pg = state.pages[i]; if (!pg) return [];
-    if (runCache.has(pg.page)) return runCache.get(pg.page);
+  const runWork = new WeakMap();                           // pdf.js page → runs being worked out, so quick mouse moves share one pass
+  function textRuns(i) {
+    const pg = state.pages[i]; if (!pg) return Promise.resolve([]);
+    if (runCache.has(pg.page)) return Promise.resolve(runCache.get(pg.page));
+    if (!runWork.has(pg.page)) runWork.set(pg.page, findRuns(i, pg).finally(() => runWork.delete(pg.page)));
+    return runWork.get(pg.page);
+  }
+  async function findRuns(i, pg) {
     const lines = await Nav.pageLines(i), runs = [];
     let src = null;
     if (pg.canvas) { src = document.createElement('canvas'); src.width = pg.canvas.width; src.height = pg.canvas.height; src.getContext('2d', { willReadFrequently: true }).drawImage(pg.canvas, 0, 0); }
@@ -604,7 +609,7 @@ const Annot = (() => {
     // same width as the original: the difference sits in the spaces (justified lines, or a font stored without its space)
     const gaps = it.text.split(' ').length - 1;
     if (it.pdfFont && gaps && hit.str === it.text) {
-      const c = document.createElement('canvas').getContext('2d'); c.font = textFont(it, 100);
+      const c = document.createElement('canvas').getContext('2d'); c.font = textFont(it, 100); c.textRendering = 'geometricPrecision';
       const ws = (hit.w / hit.size - c.measureText(it.text).width / 100) / gaps;
       if (Math.abs(ws) < 0.6) it.wordGap = ws;             // in ems
     }
@@ -635,33 +640,92 @@ const Annot = (() => {
     if (hy) { it.y += hy.d; line('h', 'top', hy.at); }
   }
 
-  let hoverSeq = 0;
+  // What a click would take gets an outline: the word under the mouse, or in Edit Text the whole line.
+  // A click selects the word, a double-click the line; only in Edit Text does a click edit.
+  const canPick = () => editMode || (!tool && !state.mode && !state.pending && !!state.doc && !onHome());
+  let hoverSeq = 0, mouseAt = null;
   function clearHover() { hoverSeq++; $$('.runhover').forEach(n => n.remove()); }
-  viewer.addEventListener('pointermove', async e => {
-    if (!editMode || e.buttons) return;
-    if (e.target.closest('.item')) { clearHover(); return; }
-    const seq = ++hoverSeq, at = await runAt(e);
-    if (seq !== hoverSeq || !editMode) return;
+  async function hover(target, x, y) {
+    if (!canPick() || !target?.closest || target.closest('.item, a, .ffield, .pdfnote, input, select, textarea, button')) { clearHover(); return; }
+    const seq = ++hoverSeq, at = await runAt({ target, clientX: x, clientY: y });
+    if (seq !== hoverSeq || !canPick()) return;
     $$('.runhover').forEach(n => n.remove());
     if (!at) return;
     const b = boxOf(at.hit), s = state.scale, d = document.createElement('div'); d.className = 'runhover';
+    const word = !editMode && wordAt(at, x);
+    if (word) { b.x = (word.x0 - state.pages[at.i].el.getBoundingClientRect().left) / s - 1; b.w = (word.x1 - word.x0) / s + 2; }
     Object.assign(d.style, { left: b.x * s + 'px', top: b.y * s + 'px', width: b.w * s + 'px', height: b.h * s + 'px' });
     state.pages[at.i].layer.append(d);
+  }
+  viewer.addEventListener('pointermove', e => {
+    mouseAt = [e.clientX, e.clientY];
+    if (e.buttons) { if (!editMode) clearHover(); return; }
+    hover(e.target, e.clientX, e.clientY);
   });
-  viewer.addEventListener('pointerleave', clearHover);
+  viewer.addEventListener('pointerleave', () => { mouseAt = null; clearHover(); });
+  viewer.addEventListener('scroll', () => { if (mouseAt) hover(document.elementFromPoint(...mouseAt), ...mouseAt); }, { passive: true });   // the page moved under the mouse
 
+  // the text layer's pieces that make up a line, left to right
+  function lineSpans(at) {
+    const b = boxOf(at.hit), el = state.pages[at.i].el, r = el.getBoundingClientRect(), s = state.scale;
+    const x0 = r.left + b.x * s, x1 = x0 + b.w * s, y0 = r.top + b.y * s, y1 = y0 + b.h * s;
+    return [...el.querySelectorAll('.textLayer span')].filter(sp => sp.firstChild?.nodeType === 3 && sp.textContent.trim())
+      .map(sp => ({ sp, r: sp.getBoundingClientRect() }))
+      .filter(({ r: q }) => { const cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2; return cx > x0 && cx < x1 && cy > y0 && cy < y1; })
+      .sort((p, q) => p.r.left - q.r.left);
+  }
+  // The word at a place on a line: everything up to the next space, without the punctuation around it.
+  // Measured with the PDF's own letter widths; a word stored in several pieces is still one word.
+  function wordAt(at, x) {
+    const cs = [], gapMin = at.hit.size * state.scale * 0.12;
+    for (const { sp, r } of lineSpans(at)) {
+      if (cs.length && r.left - cs.at(-1).x1 > gapMin) cs.push({ ch: ' ', x0: cs.at(-1).x1, x1: r.left });
+      const ws = spanWidths(sp, r); let left = r.left, off = 0;
+      [...sp.textContent].forEach((ch, k) => { cs.push({ ch, node: sp.firstChild, off, len: ch.length, x0: left, x1: left += ws[k] }); off += ch.length; });
+    }
+    const words = [], letter = c => !!c && /\p{L}/u.test(c.ch);
+    cs.forEach((c, k) => { if (c.ch === '/' && letter(cs[k - 1]) && letter(cs[k + 1])) c.ch = ' '; });      // Pickup/Stops is two words, 12/24/2026 is one
+    for (let k = 0; k < cs.length; k++) {
+      if (/\s/.test(cs[k].ch)) continue;
+      let a = k; while (k + 1 < cs.length && !/\s/.test(cs[k + 1].ch)) k++;
+      let b = k; const edge = /[^\p{L}\p{N}\p{M}$€£¥%#@+&*-]/u, whole = [a, b];
+      while (a < b && edge.test(cs[a].ch)) a++;
+      while (b > a && edge.test(cs[b].ch)) b--;
+      if (edge.test(cs[a].ch)) [a, b] = whole;             // only signs, such as "/"
+      words.push({ x0: cs[a].x0, x1: cs[b].x1, a: cs[a], b: cs[b] });
+    }
+    const far = w => Math.max(w.x0 - x, x - w.x1, 0);
+    return words.reduce((m, w) => !m || far(w) < far(m) ? w : m, null);
+  }
+  // Selects the clicked word, or its whole line, ready to highlight or copy. False when there is no text there.
+  async function selectText(e, whole) {
+    const at = await runAt(e); if (!at) return false;
+    const range = document.createRange(), sel = getSelection();
+    if (whole) {
+      const list = lineSpans(at); if (!list.length) return true;
+      const last = list.at(-1).sp.firstChild;
+      range.setStart(list[0].sp.firstChild, 0); range.setEnd(last, last.length);
+    } else {
+      const w = wordAt(at, e.clientX); if (!w) return true;
+      range.setStart(w.a.node, w.a.off); range.setEnd(w.b.node, w.b.off + w.b.len);
+    }
+    sel.removeAllRanges(); sel.addRange(range);
+    openSelBar();
+    return true;
+  }
+  // Edits the line that was clicked. False when there is no text there.
   async function editAt(e) {
     clearHover();
-    const at = await runAt(e);
-    if (!at) { toast('Click directly on a line of text.'); return; }
-    const before = snap(), it = await pickUp(at); if (!it) return;
+    const at = await runAt(e); if (!at) return false;
+    const before = snap(), it = await pickUp(at); if (!it) return true;
     editText($(`.item[data-id="${it.id}"]`), it, before, { x: e.clientX, y: e.clientY });
+    return true;
   }
   viewer.addEventListener('click', e => {
     if (!editMode || e.target.closest('.item') || e.button) return;
     e.stopPropagation(); e.preventDefault();
-    if (document.activeElement?.isContentEditable) return;             // this click only finished the previous edit
-    editAt(e);
+    const was = typing; was?.finish();                                 // on to the next line; an empty spot only finishes
+    editAt(e).then(hit => { if (!hit) { if (was) select(null); else toast('Click directly on a line of text.'); } });
   }, true);
   viewer.addEventListener('pointerdown', e => {
     if (!editMode || e.target.closest('.item')) return;
@@ -711,5 +775,5 @@ const Annot = (() => {
     return false;
   }
   const active = () => !!tool || editMode || performance.now() - consumedAt < 800;
-  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, markupMenu, coverOnly, snapText, clearGuides, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
+  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, markupMenu, coverOnly, snapText, clearGuides, selectionMarks, redrawSelection: drawSelection, attachGlyphs, selectText, get tool() { return tool; }, get editMode() { return editMode; } };
 })();
