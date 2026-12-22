@@ -542,7 +542,7 @@ kbd{font:500 11.5px/1 Inter,system-ui,sans-serif;color:var(--muted);background:v
 
 /* ---------- fillable PDF forms ---------- */
 .forms{position:absolute;inset:0;z-index:2;pointer-events:none}
-.ffield{position:absolute;pointer-events:auto;box-sizing:border-box;margin:0;border:1px solid rgba(47,107,243,.35);border-radius:2px;background:rgba(228,236,255,.92);color:#111;
+.ffield{color-scheme:light;position:absolute;pointer-events:auto;box-sizing:border-box;margin:0;border:1px solid rgba(47,107,243,.35);border-radius:2px;background:rgba(228,236,255,.92);color:#111;
   font-family:Inter,Arial,sans-serif;padding:0 .25em;outline:none;transition:background .12s,box-shadow .12s;-webkit-user-select:text;user-select:text}
 .ffield:hover{border-color:rgba(47,107,243,.7)}
 .ffield:focus{background:#fff;border-color:var(--accent);box-shadow:0 0 0 2px rgba(47,107,243,.25)}
@@ -698,7 +698,7 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 .cmpmark.ins{background:rgba(67,160,71,.32);box-shadow:0 0 0 1px rgba(67,160,71,.6)}
 .cmpmark.cur{box-shadow:0 0 0 2.5px var(--accent)}
 /* the toolbar grew: the page tools go icon-only first, the creation tools keep their labels longer */
-@media (max-width:1640px){ #tocBtn span,#pagesBtn span,#rotateBtn span,#cropBtn span,#redactBtn span,#moreBtn span{display:none} #tocBtn,#pagesBtn,#rotateBtn,#cropBtn,#redactBtn,#moreBtn{padding:0 8px} }
+@media (max-width:1640px){ #tocBtn span,#pagesBtn span,#rotateBtn span,#moreBtn span{display:none} #tocBtn,#pagesBtn,#rotateBtn,#moreBtn{padding:0 8px} }
 @media (max-width:1300px){ .tbtn span{display:none} .tbtn{padding:0 8px} }
 .mbar{left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 

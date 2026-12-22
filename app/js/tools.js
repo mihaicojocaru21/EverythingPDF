@@ -50,7 +50,7 @@ const Tools = (() => {
 
   /* ---------------- side panel framework ---------------- */
   let panel = null, previewSeq = 0;
-  const TOOL_BUTTON = { toc: 'tocBtn', crop: 'cropBtn', redact: 'redactBtn', pages: 'pagesBtn', numbers: 'moreBtn', watermark: 'moreBtn', protect: 'moreBtn', compress: 'moreBtn', split: 'moreBtn', word: 'moreBtn' };
+  const TOOL_BUTTON = { toc: 'tocBtn', crop: 'moreBtn', redact: 'moreBtn', pages: 'pagesBtn', numbers: 'moreBtn', watermark: 'moreBtn', protect: 'moreBtn', compress: 'moreBtn', split: 'moreBtn', word: 'moreBtn' };
   function setToolActive(name) {
     $$('#toolbar .tbtn').forEach(b => b.classList.remove('on'));
     if (name && TOOL_BUTTON[name]) $('#' + TOOL_BUTTON[name]).classList.add('on');
@@ -900,8 +900,6 @@ const Tools = (() => {
 
   /* ================= toolbar wiring ================= */
   $('#pagesBtn').onclick = openOrganizer;
-  $('#cropBtn').onclick = () => openPanel('crop');
-  $('#redactBtn').onclick = () => openPanel('redact');
   $('#rotateBtn').dataset.menu = '1';
   $('#rotateBtn').onclick = e => {
     const rot = (idx, d) => { closePanel(); applyBytes(b => PDFOps.rotatePages(b, idx, d), { flatten: true, msg: 'Rotating…' }); };
@@ -919,7 +917,9 @@ const Tools = (() => {
   $('#moreBtn').dataset.menu = '1';
   $('#moreBtn').onclick = e => showMenu(e.currentTarget, [
     { head: 'Edit' },
-    { label: 'Whiteout', icon: 'whiteout', action: () => Annot.setTool({ kind: 'whiteout', color: '#ffffff', lw: 0 }) },
+    { label: 'Highlight & notes…', icon: 'highlight', action: () => Annot.markupMenu($('#moreBtn')) },
+    { label: 'Crop', icon: 'crop', action: () => openPanel('crop') },
+    { label: 'Redact', icon: 'redact', action: () => openPanel('redact') },
     { label: 'Page numbers', icon: 'hash', action: () => openPanel('numbers') },
     { label: 'Watermark', icon: 'drop', action: () => openPanel('watermark') },
     { label: 'Protect with password', icon: 'lock', action: () => openPanel('protect') },

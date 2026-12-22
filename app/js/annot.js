@@ -202,18 +202,20 @@ const Annot = (() => {
   document.addEventListener('pointerdown', e => { if (notePop && !e.target.closest('.notepop')) closeNote(); }, true);
 
   /* ---------------- tools: markup & draw ---------------- */
+  const MARKUP = ['highlight', 'underline', 'strike', 'note'];
+  const buttonFor = kind => !kind ? null : MARKUP.includes(kind) ? 'moreBtn' : { check: 'checkBtn', whiteout: 'whiteoutBtn' }[kind] || 'drawBtn';
+  function showActive(kind) { for (const id of ['moreBtn', 'checkBtn', 'whiteoutBtn', 'drawBtn']) $('#' + id).classList.toggle('on', id === buttonFor(kind)); }
   function setTool(t) {
     if (t && !canEdit()) return;
     tool = t; setEdit(false, true);
     viewer.classList.toggle('drawing', !!t && !['highlight', 'underline', 'strike'].includes(t.kind));
     viewer.classList.toggle('marking', !!t && ['highlight', 'underline', 'strike'].includes(t.kind));
-    $('#markBtn').classList.toggle('on', !!t && ['highlight', 'underline', 'strike', 'note'].includes(t.kind));
-    $('#drawBtn').classList.toggle('on', !!t && !['highlight', 'underline', 'strike', 'note'].includes(t.kind));
     const H = { highlight: 'Select text to highlight it', underline: 'Select text to underline it', strike: 'Select text to strike it out', note: 'Click where the note goes',
       ink: 'Draw with the pen', check: 'Click to place a checkmark', cross: 'Click to place a cross', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', whiteout: 'Drag over what you want to cover — double-click a box to type on it' };
     if (t) { $('#hint').innerHTML = `${H[t.kind]} · <b>Esc</b> to stop`; $('#hint').classList.add('show'); }
     else if (!state.pending) $('#hint').classList.remove('show');
     if (t) { closeSelBar(); if (state.pending) stopPlacing(); if (state.mode) Tools.closePanel(); }
+    showActive(t?.kind);                                  // last: closing a panel clears the toolbar's highlighted button
   }
   const lastColor = (k, def) => store.get('annot.' + k, def);
   function pickTool(kind) {
@@ -226,26 +228,23 @@ const Annot = (() => {
     for (const c of list) { const b = document.createElement('button'); b.className = 'sw' + (c === cur ? ' on' : ''); b.style.background = c; b.title = c; b.onclick = () => { onPick(c); Tools.closeMenu(); }; r.append(b); }
     return r;
   }
-  $('#markBtn').dataset.menu = '1';
-  $('#markBtn').onclick = e => {
-    if (tool && ['highlight', 'underline', 'strike', 'note'].includes(tool.kind)) { setTool(null); return; }
-    Tools.showMenu(e.currentTarget, [
+  function markupMenu(anchor) {                            // opened from Tools → Highlight & notes
+    Tools.showMenu(anchor, [
       { label: 'Highlight', icon: 'highlight', action: () => pickTool('highlight') },
       { label: 'Underline', icon: 'underline', action: () => pickTool('underline') },
       { label: 'Strike out', icon: 'strike', action: () => pickTool('strike') },
       { label: 'Note', icon: 'note', action: () => pickTool('note') },
       '-', { head: 'Highlight color' },
     ]);
-    $('#menu').append(colorRow(HL_COLORS, lastColor('hl', HL_COLORS[0]), c => { store.set('annot.hl', c); pickTool('highlight'); }));
-  };
+    $('#menu').append(colorRow(HL_COLORS, lastColor('hl', HL_COLORS[0]), c => { store.set('annot.hl', c); setTool(null); pickTool('highlight'); }));
+  }
+  $('#checkBtn').onclick = () => pickTool('check');
+  $('#whiteoutBtn').onclick = () => pickTool('whiteout');
   $('#drawBtn').dataset.menu = '1';
   $('#drawBtn').onclick = e => {
-    if (tool && !['highlight', 'underline', 'strike', 'note'].includes(tool.kind)) { setTool(null); return; }
+    if (buttonFor(tool?.kind) === 'drawBtn') { setTool(null); return; }
     Tools.showMenu(e.currentTarget, [
-      { label: 'Whiteout', icon: 'whiteout', action: () => pickTool('whiteout') },
-      '-',
       { label: 'Pen', icon: 'draw', action: () => pickTool('ink') },
-      { label: 'Checkmark', icon: 'check', action: () => pickTool('check') },
       { label: 'Cross', icon: 'cross', action: () => pickTool('cross') },
       '-',
       { label: 'Line', icon: 'line', action: () => pickTool('line') },
@@ -490,13 +489,34 @@ const Annot = (() => {
     editMode = !!on;
     viewer.classList.toggle('editmode', editMode);
     $('#editBtn').classList.toggle('on', editMode);
-    if (editMode) { tool = null; viewer.classList.remove('drawing', 'marking'); $('#markBtn').classList.remove('on'); $('#drawBtn').classList.remove('on'); closeSelBar(); }
+    if (editMode) { tool = null; viewer.classList.remove('drawing', 'marking'); showActive(null); closeSelBar(); }
     if (quiet) return;
     if (editMode) { $('#hint').innerHTML = 'Click the text you want to change · <b>Esc</b> to stop'; $('#hint').classList.add('show'); }
     else $('#hint').classList.remove('show');
   }
   $('#editBtn').onclick = () => setEdit(!editMode);
   const FONT_FOR = ff => /mono|courier/i.test(ff || '') ? 'Courier New' : /serif/i.test(ff || '') && !/sans/i.test(ff || '') ? 'Times New Roman' : 'Arial';
+  // The font closest to the PDF's own among those the app offers. The PDF's font name decides the family and the weight;
+  // when it says nothing useful ("F1", "TT2"), the one whose text comes out nearest to the original width wins.
+  const FONT_NAMES = [[/mono|courier|consol/i, 'Courier New'], [/dejavu ?sans|vera ?sans|verdana|tahoma/i, 'Verdana'], [/arial|helvetica|liberation ?sans|nimbus ?sans/i, 'Arial'],
+    [/georgia/i, 'Georgia'], [/times|liberation ?serif|nimbus ?roman/i, 'Times New Roman'], [/^inter\b/i, 'Inter']];
+  async function matchFont(pg, hit) {
+    const objs = pg.page.commonObjs, f = hit.font && objs.has(hit.font) ? objs.get(hit.font) : null;
+    if (!f) return { font: FONT_FOR(hit.ff), bold: false, italic: false };             // recognized (OCR) text has no font
+    const name = (f.name || '').replace(/^[A-Z]{6}\+/, '').replace(/[-_,]/g, ' '), named = /[a-z]{4}/i.test(name);
+    const italic = !!f.italic || /ital|obliq/i.test(name), bold = !!(f.bold || f.black) || /bold|black|heavy|demi/i.test(name);
+    const family = FONT_NAMES.find(([re]) => re.test(name))?.[1], kind = FONT_FOR(hit.ff);
+    const families = family ? [family] : kind === 'Arial' ? ['Arial', 'Verdana', 'Inter'] : kind === 'Times New Roman' ? ['Times New Roman', 'Georgia'] : [kind];
+    const c = document.createElement('canvas').getContext('2d');
+    let best = null;
+    for (const font of families) for (const b of named || bold ? [bold] : [false, true]) {
+      const o = { font, bold: b, italic };
+      c.font = textFont(o, 100); await document.fonts.load(c.font, hit.str).catch(() => {}); c.font = textFont(o, 100);
+      const off = Math.abs(c.measureText(hit.str).width * hit.size / 100 / hit.w - 1);
+      if (!best || off < best.off - 0.005) best = { off, o };
+    }
+    return best.o;
+  }
   // the colors under a box of the rendered page: darkest pixel = the text, the most common edge color = the background
   // The page's own color around a box: a thin ring just outside it (inside is what's being hidden), most common color wins,
   // averaged within that color so the box matches exactly. White when the page isn't drawn yet.
@@ -531,12 +551,12 @@ const Annot = (() => {
       const sum = d[i] + d[i + 1] + d[i + 2];
       if (sum < dark) { dark = sum; ink = [d[i], d[i + 1], d[i + 2]]; }
       const key = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4);
-      counts.set(key, (counts.get(key) || 0) + 1);
+      const e = counts.get(key) || [0, 0, 0, 0]; e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2]; counts.set(key, e);
     }
-    let bgKey = 0xfff, n = 0; for (const [key, c] of counts) if (c > n) { n = c; bgKey = key; }
+    let top = [1, 255, 255, 255], n = 0; for (const e of counts.values()) if (e[0] > n) { n = e[0]; top = e; }
     const hex = a => '#' + a.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
-    const bg = [(bgKey >> 8) * 17, (bgKey >> 4 & 15) * 17, (bgKey & 15) * 17];
-    return { ink: dark > 600 ? '#111111' : hex(ink), bg: bg.every(v => v >= 238) ? '#ffffff' : hex(bg) };
+    const bg = [top[1], top[2], top[3]].map(v => v / top[0]);         // averaged within the color, so the cover doesn't show on tinted areas
+    return { ink: dark > 600 ? '#111111' : hex(ink), bg: bg.every(v => v >= 250) ? '#ffffff' : hex(bg) };
   }
   async function editAt(e) {
     const pageEl = e.target.closest('.page'); if (!pageEl) return;
@@ -548,15 +568,16 @@ const Annot = (() => {
       if (x >= t.x - 2 && x <= t.x + t.w + 2 && y >= t.y - t.size * 0.95 && y <= t.y + t.size * 0.3) hit = t;
     }
     if (!hit) { toast('Click directly on a line of text.'); return; }
+    const look = await matchFont(pg, hit);                // before the check below, so a double-click can't edit the same text twice
     if (state.items.some(it => it.cover && it.page === i && Math.abs(it.cover.x - (hit.x - 1)) < 0.5 && Math.abs(it.cover.y - (hit.y - hit.size * 0.95)) < 0.5)) { toast('That text was already edited — double-click the new text to change it.'); return; }
-    const fs = Math.round(hit.size * 2) / 2, font = FONT_FOR(hit.ff);
+    const fs = Math.round(hit.size * 2) / 2;
     const cover = { x: hit.x - 1, y: hit.y - hit.size * 0.95, w: hit.w + 2, h: hit.size * 1.27 };
     const { ink, bg } = sampleColors(pg, cover); cover.bg = bg;
     // where our line box puts the baseline, so the new text sits exactly on the old one
-    const c = document.createElement('canvas').getContext('2d'); c.font = `${fs}px ${fontCss(font)}`;
+    const c = document.createElement('canvas').getContext('2d'); c.font = textFont(look, fs);
     const m = c.measureText('Hg'), asc = m.fontBoundingBoxAscent ?? fs * 0.9, desc = m.fontBoundingBoxDescent ?? fs * 0.22, lh = fs * 1.25;
     const before = snap();
-    const it = { id: ++uid, page: i, type: 'text', text: hit.str.trim(), fontSize: fs, ...TEXT_DEFAULTS, font, color: ink, w: 0, h: 0, x: hit.x, y: hit.y - ((lh - (asc + desc)) / 2 + asc), cover, fresh: true };
+    const it = { id: ++uid, page: i, type: 'text', text: hit.str.trim(), fontSize: fs, ...TEXT_DEFAULTS, ...look, color: ink, w: 0, h: 0, x: hit.x, y: hit.y - ((lh - (asc + desc)) / 2 + asc), cover, fresh: true };
     state.items.push(it); state.sel = it.id; renderItems();
     editText($(`.item[data-id="${it.id}"]`), it, before, 'end');
   }
@@ -592,5 +613,5 @@ const Annot = (() => {
     return false;
   }
   const active = () => !!tool || editMode || performance.now() - consumedAt < 800;
-  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
+  return { TYPES, render, place, bake, bakeCover, renderCover, placeCover, openNote, pointerDown, escape, active, decorate, setTool, setEdit, markupMenu, selectionMarks, redrawSelection: drawSelection, attachGlyphs, get tool() { return tool; }, get editMode() { return editMode; } };
 })();
