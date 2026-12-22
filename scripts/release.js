@@ -29,6 +29,7 @@ if (!skipBuild) {
   run(['--win', 'nsis', '--x64']);
   if (!onlyWin) run(['--mac', 'dmg', 'zip']);
 }              // the zip is what installed Macs download to update themselves
+// The notes are set again when publishing: on Windows, electron-builder only gets their first line.
 // The release is uploaded as a draft, so installed apps can't see it half-uploaded; it goes public only now, with every file in place.
 const tag = `v${pkg.version}`;
 const assets = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--repo', `${repo.owner}/${repo.repo}`, '--json', 'assets'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } })).assets.map(a => a.name);
@@ -40,7 +41,7 @@ if (missing.length) { console.error(`Not published: these files are missing from
 for (const a of assets.filter(n => n.endsWith('.blockmap'))) {
   execFileSync('gh', ['release', 'delete-asset', tag, a, '--repo', `${repo.owner}/${repo.repo}`, '--yes'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 }
-execFileSync('gh', ['release', 'edit', tag, '--repo', `${repo.owner}/${repo.repo}`, '--draft=false', '--latest'], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
+execFileSync('gh', ['release', 'edit', tag, '--repo', `${repo.owner}/${repo.repo}`, '--draft=false', '--latest', '--notes', notes], { stdio: 'inherit', env: { ...process.env, GH_TOKEN: token } });
 // Only the latest version is kept: older releases (and their tags) are removed from GitHub, and the local build folder is deleted.
 const gh = args => execFileSync('gh', args, { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token } });
 const older = JSON.parse(gh(['release', 'list', '--repo', `${repo.owner}/${repo.repo}`, '--limit', '100', '--json', 'tagName'])).map(r => r.tagName).filter(t => t !== tag);
