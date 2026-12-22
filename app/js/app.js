@@ -20,15 +20,16 @@ desk?.onFullscreen?.(v => document.documentElement.classList.toggle('fullscreen'
 const KEY = 'everythingpdf:';
 const COLORS = ['#111111', '#1a3a8f', '#0b6b3a'];
 const FONTS = [
-  // added in 2.2.0
-  { f: 'Stalemate', cedilla: true }, { f: 'Over the Rainbow', cedilla: true }, { f: 'Give You Glory', cedilla: true }, { f: 'Norican' },
-  { f: 'Mr De Haviland', plain: true }, { f: 'Cedarville Cursive', plain: true }, { f: 'Kristi', plain: true }, { f: 'Reenie Beanie', plain: true }, { f: 'Satisfy', plain: true },
-  { f: 'Great Vibes' }, { f: 'Allura' }, { f: 'Alex Brush' }, { f: 'Pinyon Script' }, { f: 'Dancing Script' },
+  // shown first
+  { f: 'Stalemate', cedilla: true }, { f: 'Over the Rainbow', cedilla: true }, { f: 'Caveat' }, { f: 'Cedarville Cursive', plain: true },
+  { f: 'Dancing Script' }, { f: 'Give You Glory', cedilla: true }, { f: 'Kristi', plain: true }, { f: 'Mr De Haviland', plain: true },
+  { f: 'Norican' }, { f: 'Reenie Beanie', plain: true }, { f: 'Satisfy', plain: true }, { f: 'Zeyada', cedilla: true },
+  { f: 'Great Vibes' }, { f: 'Allura' }, { f: 'Alex Brush' }, { f: 'Pinyon Script' },
   { f: 'Ms Madi' }, { f: 'Whisper' }, { f: 'Sacramento', cedilla: true }, { f: 'Parisienne', cedilla: true }, { f: 'Yellowtail', cedilla: true },
   // added in 1.5.0
   { f: 'Arizonia' }, { f: 'Birthstone' }, { f: 'Corinthia' }, { f: 'Ephesis' }, { f: 'Italianno' }, { f: 'Mea Culpa' },
-  { f: 'Petit Formal Script' }, { f: 'The Nautigal' }, { f: 'Qwigley', cedilla: true }, { f: 'Caveat' }, { f: 'Comforter' },
-  { f: 'La Belle Aurore', cedilla: true }, { f: 'Zeyada', cedilla: true }, { f: 'Marck Script', cedilla: true }, { f: 'Kaushan Script' },
+  { f: 'Petit Formal Script' }, { f: 'The Nautigal' }, { f: 'Qwigley', cedilla: true }, { f: 'Comforter' },
+  { f: 'La Belle Aurore', cedilla: true }, { f: 'Marck Script', cedilla: true }, { f: 'Kaushan Script' },
 ];
 // a few fonts only have ş/ţ (cedilla), which look the same as ș/ț at signature size;
 // 'plain' fonts have no ă/ș/ț at all: signatures use a/s/t there, and they aren't offered for text
