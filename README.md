@@ -5,6 +5,7 @@ A desktop app for macOS and Windows for signing, editing and converting PDFs. Ev
 ## Features
 
 - **Sign**: typed signatures (34 handwriting fonts), drawn or from a picture, plus initials; text and dates with full formatting (font, size, bold, italic, underline, alignment, color, white background or highlight) and 9 date formats
+- **Saved layouts**: place the signature, name and date once on a form you sign often, save it under a name, and add everything to the next one in one click, with that day’s date
 - **Fill in**: "My Details" (name, e-mail, phone, address) with suggestions as you type, fillable PDF forms filled right on the page, and "Auto-fill", which places your details next to labels such as "Name: ____"
 - **Edit**: change the document’s own text in its own font, or drag it somewhere else; add text by clicking on the page, whiteout
 - **Markup and drawing**: highlight, underline, strike out, sticky notes (saved as real PDF comments); pen, checkmarks, lines, arrows and shapes
@@ -19,6 +20,7 @@ A desktop app for macOS and Windows for signing, editing and converting PDFs. Ev
 - **Print** with a preview of every page, straight to the chosen printer
 - **Tabs and windows**: several documents open at once; drag a tab out to open it in its own window, onto another window to move it, or onto the page to view documents side by side (up to 4)
 - **Smart table of contents**: links in the PDF are clickable, the Contents panel shows bookmarks, and a printed table of contents without links is recognized automatically
+- **Crash recovery**: unsaved changes are kept on this computer while you work, and offered at the next start if the app or the computer stopped
 - Recent files and starred documents, undo/redo for every operation, light/dark theme, and automatic updates
 
 ## Development
@@ -48,7 +50,7 @@ The apps aren't signed with a developer certificate. On the first start, on a Ma
 
 ## Updates
 
-Releases are published in this repository. The app checks them at start and every 6 hours. (Versions up to 2.1.7 look in `mihaicojocaru21/EverythingPDF-releases`, which keeps a copy of 2.2.0 so they can update.) On Windows (installed with the Setup.exe) the update installs itself through electron-updater; on macOS the app downloads the release's .zip, verifies its SHA-512 checksum against `latest-mac.yml`, and swaps the app when it quits. `npm run release` uploads everything as a draft, publishes it only once every file is there, then removes older releases.
+Releases are published in this repository. The app checks them at start and every 6 hours. On Windows (installed with the Setup.exe) the update installs itself through electron-updater; on macOS the app downloads the release's .zip, verifies its SHA-512 checksum against `latest-mac.yml`, and swaps the app when it quits. `npm run release` uploads everything as a draft, publishes it only once every file is there, then removes older releases.
 
 ## Structure
 
@@ -60,6 +62,9 @@ Releases are published in this repository. The app checks them at start and ever
 - `app/js/ops.js` — PDF operations (pdf-lib / pdf.js): pages, merge, split, compress, password, redaction, OCR text layer
 - `app/js/annot.js` — markup and drawing
 - `app/js/pdffonts.js` — the PDF's own fonts, for Edit Text
+- `app/js/recovery.js` — copies of unsaved work and restoring them after a crash (files are written by `main.js`)
+- `app/js/layouts.js` — saved layouts for forms signed often
+- `app/js/toolbar.js` — which buttons the toolbar has, and customizing it
 - `app/js/fill.js` — My Details and auto-fill
 - `app/js/extras.js` — images to PDF, batch, compare, apply to other PDFs
 - `app/js/split.js` — side-by-side view and dragging tabs between windows

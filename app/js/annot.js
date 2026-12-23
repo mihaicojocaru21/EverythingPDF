@@ -202,7 +202,10 @@ const Annot = (() => {
   /* ---------------- tools: markup & draw ---------------- */
   const MARKUP = ['highlight', 'underline', 'strike', 'note'];
   const buttonFor = kind => !kind ? null : MARKUP.includes(kind) ? 'moreBtn' : { check: 'checkBtn', whiteout: 'whiteoutBtn' }[kind] || 'drawBtn';
-  function showActive(kind) { for (const id of ['moreBtn', 'checkBtn', 'whiteoutBtn', 'drawBtn']) $('#' + id).classList.toggle('on', id === buttonFor(kind)); }
+  function showActive(kind) {
+    const at = buttonFor(kind) && Toolbar.anchor(MARKUP.includes(kind) ? $('#tb-highlight') : $('#' + buttonFor(kind)));
+    for (const id of ['moreBtn', 'checkBtn', 'whiteoutBtn', 'drawBtn', 'tb-highlight']) { const b = $('#' + id); b.classList.toggle('on', b === at); }
+  }
   function setTool(t) {
     if (t && !canEdit()) return;
     tool = t; setEdit(false, true);

@@ -49,6 +49,8 @@ const Settings = (() => {
       seg.append(b);
     }
     look.append(row('Theme', 'System follows your computer’s light or dark mode.', seg));
+    const tb = document.createElement('button'); tb.className = 'btn small'; tb.textContent = 'Customize…'; tb.onclick = () => Toolbar.customize();
+    look.append(row('Taskbar', 'Choose the buttons above a document and their order. You can also right-click the taskbar.', tb));
 
     const edit = section('Editing');
     edit.append(row('Click on a page to add text', 'A single click on an empty spot starts a text box there. Click outside it to finish.', toggle('clickToText', true)));
@@ -100,7 +102,10 @@ const Settings = (() => {
     const pr = document.createElement('button'); pr.className = 'btn small'; pr.textContent = 'Edit My Details…'; pr.onclick = () => Fill.openProfile();
     fill.append(row('My details and company role', 'Your name, company, MC/DOT numbers, and which section (e.g. Carrier) auto-fill should fill.', pr));
 
-    wrap.append(look, edit, fill);
+    const lay = section('Saved layouts', 'Where your signature, name and date go on forms you sign often.');
+    Layouts.settings(lay, row);
+
+    wrap.append(look, edit, fill, lay);
     if (desk?.updates) {
       const up = section('Updates');
       const v = document.createElement('span'); v.className = 'muted';

@@ -102,12 +102,14 @@ tr.row:hover .namewrap .star,.namewrap .star.on{opacity:1}
 .empty h3{margin:0 0 6px;font-size:17px}
 .empty p{margin:0 0 18px;color:var(--muted)}
 body.dragging .empty{border-color:var(--accent);background:var(--accent-soft)}
-.siggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-top:8px}
-.sigcard{position:relative;height:120px;border-radius:12px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;padding:14px}
+.siggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:16px;margin-top:16px}
+.sigcard{position:relative;height:136px;border-radius:4px;background:#fdfdfc;box-shadow:var(--page-shadow);padding:0 24px}
+.sigrest{position:absolute;left:24px;right:24px;bottom:40px;border-bottom:1px solid #c9cacd}
+.sigrest img{position:absolute;left:0;width:auto;max-width:none!important;max-height:none!important}
 .sigcard img{max-width:100%;max-height:100%}
 .sigcard .iconbtn{position:absolute;top:6px;right:6px;background:rgba(255,255,255,.9);color:#666;opacity:0}
 .sigcard:hover .iconbtn{opacity:1}
-.sigcard.add{background:var(--surface);border-style:dashed;color:var(--muted);cursor:pointer;gap:6px;font-weight:500}
+.sigcard.add{display:grid;place-items:center;align-content:center;background:none;box-shadow:none;border:1px dashed var(--line);border-radius:4px;color:var(--muted);cursor:pointer;gap:8px;font-weight:500}
 .sigcard.add:hover{border-color:var(--accent);color:var(--accent)}
 
 /* ---------- editor ---------- */
@@ -159,6 +161,10 @@ body.dragging .empty{border-color:var(--accent);background:var(--accent-soft)}
 .pop .sig{overflow:hidden}
 .pop .sig img{display:block;max-width:100%;max-height:32px;width:auto;height:auto;object-fit:contain}
 .pop .addsig{width:100%;justify-content:center}
+.pop .sig{cursor:grab;touch-action:none}
+.pop .poptip{color:var(--muted);font-size:12.5px;padding:2px 4px 8px}
+#ghost.off{opacity:.4}
+body.sigdrag,body.sigdrag *{cursor:grabbing!important;user-select:none}
 .pop .none{color:var(--muted);font-size:13px;padding:8px 6px 12px}
 
 /* hint & toast */
@@ -223,7 +229,6 @@ kbd{font:12px var(--ui);border:1px solid var(--line);border-bottom-width:2px;bor
 .tbtn:hover{background:var(--hover)}
 .tbtn.on{background:var(--accent-soft);color:var(--accent)}
 .tbtn .caret{width:13px;height:13px;margin-left:-2px;opacity:.7}
-@media (max-width:1180px){ .tbtn span{display:none} .tbtn{padding:0 8px} }
 .iconbtn:disabled{opacity:.35;cursor:default;background:none}
 .work{flex:1;display:flex;min-height:0;position:relative}
 #viewer.drawmode .layer{cursor:crosshair}
@@ -458,19 +463,22 @@ button.ttw:hover{background:var(--hover);color:var(--ink)}
 .desk p{color:var(--muted);margin:0 0 20px;font-size:15px;line-height:22px;max-width:44ch}
 .deskact{display:flex;align-items:center;gap:12px}
 .deskact .btn{height:44px;padding:0 20px;font-size:15px;border-radius:10px}
-/* the sheet: the user's own signature on the line. The one bright thing on this page. */
-.sheetwrap{overflow:hidden;padding:12px 16px 0;margin:0 -16px;border-bottom:1px solid var(--line)}
-.sheet{display:block;position:relative;width:100%;height:184px;padding:0;text-align:left;background:#fdfdfc;color:#18191b;border-radius:3px 3px 0 0;box-shadow:var(--page-shadow);transition:transform .22s var(--ease-out)}
-.sheetsig{position:absolute;left:32px;right:156px;bottom:61px;height:92px;display:flex;align-items:flex-end;overflow:visible;white-space:nowrap}
-.sheetsig img{display:block;max-width:100%;max-height:88px;object-fit:contain;object-position:left bottom;margin-bottom:-4px}
-.sheetsig span{font-size:46px;line-height:1.1;color:#1a3a8f;padding:0 8px;margin-bottom:-6px}
+/* the sheet: the foot of a signed page, with the user's own signature resting on the line. The one bright thing on this page. */
+.sheetwrap{padding:0}
+.sheet{display:grid;grid-template-columns:minmax(0,1fr) 104px;grid-template-rows:auto 1fr auto;column-gap:24px;width:100%;height:220px;padding:28px 32px 24px;text-align:left;background:#fdfdfc;color:#18191b;border-radius:4px;box-shadow:var(--page-shadow);transition:transform .22s var(--ease-out)}
+.sheettext{grid-column:1/-1;font:400 13px/20px Inter,Arial,sans-serif;color:#55575d}
+.sheetsig{grid-area:2/1;position:relative;border-bottom:1px solid #18191b;white-space:nowrap}
+.sheetsig img{position:absolute;left:0;display:block;width:auto;max-width:none}
+.sheetsig span{position:absolute;left:0;bottom:-6px;font-size:46px;line-height:1.1;padding:0 8px;opacity:.28}
 .sheetsig.write{animation:write .9s var(--ease-in-out) .15s both}
 @keyframes write{from{clip-path:inset(-30% 100% -30% -5%)}to{clip-path:inset(-30% -5% -30% -5%)}}
-.sheetline{position:absolute;bottom:56px;height:1px;background:#18191b}
-.sheetline.a{left:32px;right:156px}.sheetline.b{right:32px;width:104px}
-.sheetdate{position:absolute;right:32px;width:104px;bottom:62px;font-size:15px;font-variant-numeric:tabular-nums}
-.sheetcap{position:absolute;bottom:32px;font-size:12px;line-height:16px;color:#65676d}
-.sheetcap.a{left:32px}.sheetcap.b{right:32px;width:104px}
+
+
+.sheetdate{grid-area:2/2;align-self:stretch;display:flex;align-items:flex-end;padding-bottom:6px;border-bottom:1px solid #18191b;font:400 14px/20px Inter,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.sheetcap.a{grid-area:3/1}.sheetcap.b{grid-area:3/2}
+.sheetcap{padding-top:16px;font-size:12px;line-height:16px;color:#5f6167;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet.unsigned .sheetcap.a{color:#1f4fd8;font-weight:500}
+
 @media (hover:hover){ .sheet:hover{transform:translateY(-4px)} }
 body.dragging .desk::after{content:"Drop to open";position:absolute;inset:0 -16px 0;display:grid;place-items:center;font-size:20px;font-weight:500;color:var(--accent);background:var(--bg);z-index:2;border:2px dashed var(--accent);border-radius:14px}
 kbd{font:500 11.5px/1 var(--ui);color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:3px 6px;letter-spacing:.02em}
@@ -497,24 +505,25 @@ kbd{font:500 11.5px/1 var(--ui);color:var(--muted);background:var(--surface-2);b
 .layoutseg svg{width:16px;height:16px}
 .btn.small{height:30px;padding:0 10px;font-size:13px}
 .sechead.bare .search,.sechead.bare .layoutseg{display:none}
-.docgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px 12px;margin:0 -12px}
+.docgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 0;margin:0 -12px}
 .doccard{cursor:pointer;border-radius:12px;padding:12px;min-width:0;transition:background .12s;outline:none}
 .doccard:hover{background:var(--hover)}
 .doccard:focus-visible{box-shadow:0 0 0 2px var(--accent)}
 .doccard.missing{opacity:.55}
-.docthumb{position:relative;height:152px;display:grid;place-items:end start}
-.docthumb .thumb{width:100%;height:100%;border:0;background:none;border-radius:0;overflow:visible;place-items:end start}
-.docthumb .thumb:has(svg){background:var(--surface);border:1px solid var(--line);border-radius:3px;place-items:center;width:112px}
-.docthumb .thumb img{max-width:100%;max-height:100%;border-radius:2px;background:#fff;box-shadow:var(--page-shadow);transition:transform .2s var(--ease-out)}
-.doccard:hover .docthumb .thumb img{transform:translateY(-2px)}
+.docthumb{position:relative;height:144px;display:grid;place-items:end center}
+.docthumb .thumb{width:auto;height:auto;border:0;background:none;border-radius:0;overflow:visible;place-items:end center}
+.docthumb .thumb:has(svg){width:108px;height:144px;place-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:3px}
+/* upright pages all get the same frame (Letter and A4 differ by a few pixels), so their edges line up; wide pages keep their shape */
+.docthumb .thumb img{width:108px;height:144px;max-width:none;max-height:none;object-fit:cover;object-position:top;border-radius:2px;background:#fff;box-shadow:var(--page-shadow)}
+.docthumb .thumb img.wide{width:124px;height:auto;max-height:144px}
 .docthumb .thumb svg{width:34px;height:34px}
-.docthumb .star,.docthumb .acts .iconbtn{width:30px;height:30px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.18)}
-.docthumb .star{position:absolute;top:7px;left:7px;opacity:0;transition:opacity .12s}
-.docthumb .acts{position:absolute;top:7px;right:7px;gap:4px}
+.docthumb .star,.docthumb .acts .iconbtn{width:28px;height:28px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.docthumb .star{position:absolute;top:0;right:-6px;opacity:0;transition:opacity .12s}
+.docthumb .acts{position:absolute;top:32px;right:-6px;flex-direction:column;gap:4px}
 .doccard:hover .star,.doccard:focus-within .star,.docthumb .star.on,.doccard:hover .acts,.doccard:focus-within .acts{opacity:1}
-.docmeta{padding:12px 0 0;min-width:0}
+.docmeta{padding:12px 0 0;min-width:0;text-align:center}
 .docmeta .fname{font-size:13.5px}
-.docmeta .fsub{display:flex;gap:12px}
+.docmeta .fsub{display:flex;justify-content:center;gap:12px}
 .docmeta .dotsep{display:none}
 .libempty{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:44px 16px;border:1px dashed var(--line);border-radius:16px;color:var(--muted)}
 .libempty svg{width:26px;height:26px;margin-bottom:6px}
@@ -751,8 +760,12 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 .cmpmark.ins{background:rgba(67,160,71,.32);box-shadow:0 0 0 1px rgba(67,160,71,.6)}
 .cmpmark.cur{box-shadow:0 0 0 2.5px var(--accent)}
 /* the toolbar grew: the page tools go icon-only first, the creation tools keep their labels longer */
-@media (max-width:1640px){ #tocBtn span,#pagesBtn span,#rotateBtn span,#moreBtn span{display:none} #tocBtn,#pagesBtn,#rotateBtn,#moreBtn{padding:0 8px} }
-@media (max-width:1300px){ .tbtn span{display:none} .tbtn{padding:0 8px} }
+#toolbar.fit1 .tbtn.g-file span,#toolbar.fit1 #moreBtn span,#toolbar.fitc #customBtn span,#toolbar.fit2 .tbtn span{display:none}
+#toolbar .nofit{display:none}
+#customBtn{margin-right:12px;color:var(--muted)}
+#toolbar.fitc #customBtn{margin-right:0}
+#customBtn:hover,#customBtn.on{color:var(--ink)}
+#toolbar.fit1 .tbtn{padding:0 8px}
 .mbar{left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 
 /* many documents open: tabs shrink first, and Home stays pinned at the left while the rest scroll */
@@ -901,7 +914,7 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 
 /* ---------- less motion, for people who ask their system for it: fades stay, movement goes ---------- */
 @media (prefers-reduced-motion: reduce){
-  .pop,.pop.show,.modal .dialog,.askcard,.toast,.btn:active:not(:disabled),.iconbtn:active,.tbtn:active,.chip:active,.sheet:hover,.doccard:hover .docthumb .thumb img{transform:none!important}
+  .pop,.pop.show,.modal .dialog,.askcard,.toast,.btn:active:not(:disabled),.iconbtn:active,.tbtn:active,.chip:active,.sheet:hover{transform:none!important}
   .navpill,.tab::after,.switch i::after{transition:none}
   .sheetsig.write,#panel:not([hidden]),.findbar,.fontmenu,.acmenu,.updcard{animation:fade .2s ease both}
 }
@@ -920,3 +933,41 @@ select.ffield{padding:0 .15em;font-size:calc(var(--scale-factor) * 11px)}
 .tbar .trow2{display:flex;align-items:center;gap:4px}
 .tbar .trow2 .tlab{flex:1;min-width:76px;margin:0}
 .tbar .trow2 .tbg{margin:0 4px}
+
+/* ---------- customize the toolbar ---------- */
+.tbcustom{position:fixed;z-index:50;width:320px;max-height:min(620px,calc(100vh - 128px));display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);animation:pop .16s var(--ease-out);user-select:none}
+.tbcustom.mid{left:50%;top:50%;translate:-50% -50%;max-height:min(620px,calc(100vh - 48px))}
+.tbchead{padding:16px 16px 12px;display:grid;gap:4px}
+.tbchead b{font-size:15px;font-weight:600}
+.tbchead span{color:var(--muted);font-size:13px;line-height:18px}
+.tbcbody{display:flex;flex-direction:column;min-height:0}
+.tbclist{overflow-y:auto;min-height:72px;padding:0 8px}
+.tbcrow{display:flex;align-items:center;gap:8px;height:36px;padding:0 4px;border-radius:8px;cursor:grab;touch-action:none;background:var(--surface)}
+.tbcrow > svg.i{width:16px;height:16px;color:var(--muted);flex:none}
+.tbcrow > span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbcrow:hover{background:var(--hover)}
+.tbcgrip{display:grid;place-items:center;width:24px;height:28px;border-radius:6px;color:var(--muted);cursor:inherit;flex:none}
+.tbcgrip svg.i{width:16px;height:16px}
+.tbcrow .iconbtn{width:28px;height:28px;flex:none;color:var(--muted)}
+.tbclist.sorting .tbcrow{cursor:grabbing;transition:transform .16s var(--ease-out)}
+.tbclist.sorting .tbcrow.held{position:relative;z-index:1;background:var(--active);box-shadow:var(--shadow);transition:none}
+.tbcnone{padding:16px 8px;color:var(--muted);font-size:13px;line-height:18px}
+.tbcadd{flex:none;padding:12px 16px 4px;margin-top:8px;border-top:1px solid var(--line)}
+.tbcadd b{font-size:13px;font-weight:600}
+.tbcmore{display:flex;flex-wrap:wrap;gap:4px;margin:8px -4px 0;max-height:132px;overflow-y:auto}
+.tbcchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:8px;background:var(--surface-2);font-size:13px;transition:background-color .12s ease}
+.tbcchip:hover{background:var(--active)}
+.tbcchip svg.i{width:14px;height:14px;color:var(--muted)}
+.tbcfoot{display:flex;justify-content:space-between;padding:12px 16px 16px;flex:none}
+@media (prefers-reduced-motion:reduce){ .tbclist.sorting .tbcrow{transition:none} }
+
+/* ---------- saved layouts, and the text field in dialogs ---------- */
+.askfield{display:grid;gap:4px;margin-top:16px;font-size:13px;color:var(--muted)}
+.askfield .input{width:100%}
+.laylist{max-height:180px;overflow-y:auto}
+.layrow{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border-radius:8px;text-align:left;transition:background-color .12s ease}
+.layrow:hover{background:var(--hover)}
+.layrow svg.i{width:16px;height:16px;flex:none;color:var(--muted)}
+.layrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layrow.save{color:var(--muted)}
+.layrow.save:hover{color:var(--ink)}

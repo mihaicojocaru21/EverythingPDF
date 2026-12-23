@@ -33,6 +33,7 @@ const Tools = (() => {
   /* ---------------- menus ---------------- */
   let menuAnchor = null;
   function showMenu(anchor, entries) {
+    anchor = Toolbar.anchor(anchor);
     const m = $('#menu');
     if (m.classList.contains('show') && menuAnchor === anchor) return closeMenu();
     m.innerHTML = ''; menuAnchor = anchor;
@@ -54,7 +55,7 @@ const Tools = (() => {
   const TOOL_BUTTON = { toc: 'tocBtn', crop: 'moreBtn', redact: 'moreBtn', pages: 'pagesBtn', numbers: 'moreBtn', watermark: 'moreBtn', protect: 'moreBtn', compress: 'moreBtn', split: 'moreBtn', word: 'moreBtn' };
   function setToolActive(name) {
     $$('#toolbar .tbtn').forEach(b => b.classList.remove('on'));
-    if (name && TOOL_BUTTON[name]) $('#' + TOOL_BUTTON[name]).classList.add('on');
+    if (name && TOOL_BUTTON[name]) Toolbar.anchor($('#tb-' + name) || $('#' + TOOL_BUTTON[name])).classList.add('on');
   }
   function openPanel(name) {
     if (!state.doc) return;
@@ -917,6 +918,7 @@ const Tools = (() => {
   };
   $('#moreBtn').dataset.menu = '1';
   $('#moreBtn').onclick = e => showMenu(e.currentTarget, [
+    ...(Toolbar.left().length ? [{ head: 'Not on the taskbar' }, ...Toolbar.left(), '-'] : []),
     { head: 'Edit' },
     { label: 'Highlight & notes…', icon: 'highlight', action: () => Annot.markupMenu($('#moreBtn')) },
     { label: 'Crop', icon: 'crop', action: () => openPanel('crop') },
@@ -930,8 +932,10 @@ const Tools = (() => {
     { label: 'Split PDF', icon: 'split', action: () => openPanel('split') },
     { label: 'Export to Word (.docx)', icon: 'word', action: () => openPanel('word') },
     '-',
+    { label: 'Saved layouts…', icon: 'doc', action: () => Layouts.menu($('#moreBtn')) },
     { label: 'Apply to Other PDFs…', icon: 'layers', action: () => Extras.applyToOthers() },
     { label: 'Print…', icon: 'print', kbd: isMac ? '⌘P' : 'Ctrl+P', action: printPdf },
+    '-', { label: 'Customize taskbar…', icon: 'sliders', action: () => Toolbar.customize() },
   ]);
   $('#tocBtn').onclick = () => openPanel('toc');
   $('#panelClose').onclick = closePanel;

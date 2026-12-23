@@ -84,6 +84,7 @@
   <symbol id="i-al-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6"/></symbol>
   <symbol id="i-fill" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 10h4M7 14h7"/><path d="M15.5 9.5l1.5 1.5 2.5-3"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
@@ -132,10 +133,10 @@
       <button class="tbtn" id="signBtn" title="Sign"><svg class="i"><use href="#i-pen"/></svg><span>Sign</span><svg class="i caret"><use href="#i-down"/></svg></button>
       <button class="tbtn" id="textBtn" title="Add text: click the page and type"><svg class="i"><use href="#i-text"/></svg><span>Text</span></button>
       <span class="split"><button class="tbtn" id="dateBtn" title="Add today’s date"><svg class="i"><use href="#i-cal"/></svg><span>Date</span></button><button class="tbtn caretbtn" id="dateFmtBtn" title="Choose the date format"><svg class="i caret"><use href="#i-down"/></svg></button></span>
+      <button class="tbtn" id="fillBtn" title="Fill in your details"><svg class="i"><use href="#i-fill"/></svg><span>Fill</span><svg class="i caret"><use href="#i-down"/></svg></button>
       <button class="tbtn" id="editBtn" title="Edit the document’s own text: click a line to change it"><svg class="i"><use href="#i-edit"/></svg><span>Edit Text</span></button>
       <button class="tbtn" id="checkBtn" title="Checkmark: click where it goes"><svg class="i"><use href="#i-check"/></svg><span>Check</span></button>
       <button class="tbtn" id="whiteoutBtn" title="Whiteout: drag over what you want to cover"><svg class="i"><use href="#i-whiteout"/></svg><span>Whiteout</span></button>
-      <button class="tbtn" id="fillBtn" title="Fill in your details"><svg class="i"><use href="#i-fill"/></svg><span>Fill</span><svg class="i caret"><use href="#i-down"/></svg></button>
       <button class="tbtn" id="drawBtn" title="Draw: pen, crosses, lines, arrows and shapes"><svg class="i"><use href="#i-draw"/></svg><span>Draw</span><svg class="i caret"><use href="#i-down"/></svg></button>
       <span class="vsep"></span>
       <button class="tbtn" id="tocBtn" title="Contents: jump to a chapter or section"><svg class="i"><use href="#i-list"/></svg><span>Contents</span></button>
@@ -231,8 +232,11 @@
 <script src="js/settings.js"></script>
 <script src="js/annot.js"></script>
 <script src="js/extras.js"></script>
+<script src="js/layouts.js"></script>
+<script src="js/recovery.js"></script>
 <script src="js/split.js"></script>
 <script src="js/print.js"></script>
+<script src="js/toolbar.js"></script>
 <script src="js/tools.js"></script>
 </body>
 </html>

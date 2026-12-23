@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, net, syst
 const fs = require('fs/promises');
 const fss = require('fs');
 const path = require('path');
+const v8 = require('v8');
 
 const APP_NAME = 'EverythingPDF';
 const isMac = process.platform === 'darwin';
@@ -103,6 +104,60 @@ ipcMain.handle('theme-set', (_e, t) => {
   for (const w of allWins()) try { w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#161617' : '#f4f4f5'); } catch {}
   fs.mkdir(path.dirname(themeFile()), { recursive: true }).then(() => fs.writeFile(themeFile(), JSON.stringify({ theme: t }))).catch(() => {});
 });
+/* ---------------- unsaved work, kept so it survives a crash (app/js/recovery.js) ---------------- */
+// <id>.rec holds the placed items and details, <id>.<time>.pdf the document itself (written again only when it changed).
+// Each file is written completely before it replaces the previous one, so a crash while writing never costs the older copy.
+const recDir = () => path.join(app.getPath('userData'), 'recovery');
+const recs = new Map();            // id → { win, pdf, gone, chain }: copies of documents open now
+let recFound = [], keepRecs = false;      // ids left by a crash and not offered yet; keepRecs: the computer is shutting down
+const okId = id => typeof id === 'string' && /^[\w-]{8,64}$/.test(id);
+const recPath = f => path.join(recDir(), f);
+function scanRecs() {
+  let files = []; try { files = fss.readdirSync(recDir()); } catch { return; }
+  recFound = files.filter(f => f.endsWith('.rec')).map(f => f.slice(0, -4)).filter(okId);
+  for (const f of files) if (f.endsWith('.tmp') || (f.endsWith('.pdf') && !recFound.includes(f.split('.')[0]))) fss.rm(recPath(f), { force: true }, () => {});
+}
+function dropRec(id) {
+  const r = recs.get(id); if (r) r.gone = true; recs.delete(id);
+  let files = []; try { files = fss.readdirSync(recDir()).filter(f => f.split('.')[0] === id); } catch {}
+  for (const f of files) try { fss.rmSync(recPath(f), { force: true }); } catch {}
+}
+function dropRecsOf(winId) { if (!keepRecs) for (const [id, r] of [...recs]) if (r.win === winId) dropRec(id); }
+const readRec = async id => { const d = v8.deserialize(await fs.readFile(recPath(id + '.rec'))); if (!/^[\w-]+\.\d+\.pdf$/.test(d.pdf)) throw new Error('bad copy'); return d; };
+ipcMain.handle('recovery-save', (e, id, doc, bytes) => {
+  const w = winOf(e); if (!okId(id) || !w) return false;
+  let r = recs.get(id); if (!r) recs.set(id, r = { pdf: null, gone: false, chain: Promise.resolve() });
+  r.win = w.id;
+  const job = r.chain.then(async () => {
+    if (r.gone || (!bytes && !r.pdf)) return false;
+    const old = r.pdf, stamp = Date.now(), pdf = bytes ? `${id}.${stamp}.pdf` : old, tmp = recPath(`${id}.${stamp}.tmp`);
+    try {
+      await fs.mkdir(recDir(), { recursive: true });
+      if (bytes) await fs.writeFile(recPath(pdf), bytes, { flush: true });
+      await fs.writeFile(tmp, v8.serialize({ ...doc, pdf, savedAt: stamp }), { flush: true });
+      if (!r.gone) { fss.renameSync(tmp, recPath(id + '.rec')); r.pdf = pdf; if (bytes && old) fs.rm(recPath(old), { force: true }).catch(() => {}); return true; }
+    } catch (err) { console.error('recovery copy failed', err); }
+    for (const f of [tmp, ...(bytes ? [recPath(pdf)] : [])]) fs.rm(f, { force: true }).catch(() => {});
+    return false;
+  });
+  r.chain = job; return job;
+});
+ipcMain.on('recovery-drop', (_e, id) => { if (okId(id)) dropRec(id); });
+ipcMain.handle('recovery-found', async e => {
+  if (winOf(e)?.isSpare) return [];
+  const out = [];
+  for (const id of recFound.splice(0)) try { const d = await readRec(id); out.push({ id, name: d.name, savedAt: d.savedAt }); } catch (err) { console.error('unreadable recovery copy', id, err); }
+  return out.sort((a, b) => a.savedAt - b.savedAt);
+});
+ipcMain.handle('recovery-open', async (e, id) => {
+  if (!okId(id)) return null;
+  const d = await readRec(id), bytes = await fs.readFile(recPath(d.pdf));
+  // the original was moved, or changed after the crash: "Save" must not replace it
+  if (d.path) { const st = await fs.stat(d.path).catch(() => null); if (!st || st.mtimeMs > d.savedAt) d.path = null; else openedPaths.add(d.path); }
+  recs.set(id, { win: winOf(e)?.id, pdf: d.pdf, gone: false, chain: Promise.resolve() });
+  return { ...d, bytes: new Uint8Array(bytes) };
+});
+
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
 
@@ -196,7 +251,19 @@ function createWindow({ hidden = false, open = null, bounds = null, isSpare = fa
     });
     if (choice === 0) { w.allow = true; w.dirty = false; quitting ? app.quit() : w.close(); } else quitting = false;
   });
+  // the page itself crashed: load it again, and offer what was open and unsaved in it
+  const wid = w.id;
+  w.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit' || w.isDestroyed()) return;
+    w.ready = false; w.dirty = false;
+    for (const [id, r] of recs) if (r.win === wid) { r.win = null; recFound.push(id); }
+    if (w.isSpare) return w.destroy();
+    if (Date.now() - (w.goneAt || 0) < 10000) return dialog.showErrorBox('EverythingPDF stopped working', 'Close the app and open it again. Your unsaved changes were kept.');
+    w.goneAt = Date.now(); setTimeout(() => w.isDestroyed() || w.webContents.reload(), 100);
+  });
+  w.on('session-end', () => { keepRecs = true; });          // Windows is shutting down: nobody was asked about unsaved work
   w.on('closed', () => {
+    dropRecsOf(wid);                                         // closed normally: saved, or the user chose not to
     if (spares.includes(w)) { spares = spares.filter(x => x !== w); return; }
     const rest = allWins().filter(x => x !== w && !x.isSpare);
     if (win === w) win = rest.find(x => x.isVisible()) || rest[0] || null;
@@ -639,7 +706,7 @@ function buildMenu() {
 }
 
 /* ---------------- updates ----------------
-   New versions are published as GitHub releases of this repository. (Up to 2.1.7 they were in EverythingPDF-releases.)
+   New versions are published as GitHub releases of this repository.
    The app checks it at start and every few hours. On Windows (installed with the Setup.exe) the update is
    downloaded and installed by electron-updater; on macOS the app can only point to the download, because
    installing in place needs a paid Apple signing certificate. */
@@ -816,7 +883,7 @@ ipcMain.on('update-restart', () => {
 ipcMain.on('update-open', () => shell.openExternal(updateInfo?.url || RELEASES_URL));
 
 app.whenReady().then(() => {
-  loadRecents();
+  loadRecents(); scanRecs();
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion(), copyright: 'Sign and edit PDFs on your computer, offline.' });
   buildMenu();
   createWindow();

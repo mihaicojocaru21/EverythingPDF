@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('desktop', {
     reveal: p => ipcRenderer.invoke('show-in-folder', p),
     onChange: cb => ipcRenderer.on('recents-changed', () => cb()),
   },
+  recovery: {
+    save: (id, doc, bytes) => ipcRenderer.invoke('recovery-save', id, doc, bytes),
+    drop: id => ipcRenderer.send('recovery-drop', id),
+    found: () => ipcRenderer.invoke('recovery-found'),
+    open: id => ipcRenderer.invoke('recovery-open', id),
+  },
   theme: { get: () => ipcRenderer.invoke('theme-get'), set: t => ipcRenderer.invoke('theme-set', t) },
   newWindow: (doc, at) => ipcRenderer.invoke('new-window', doc, at),
   setBounds: b => ipcRenderer.invoke('win-bounds', b),

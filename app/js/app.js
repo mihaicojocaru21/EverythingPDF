@@ -57,7 +57,8 @@ function icon(id) { return `<svg class="i"><use href="#i-${id}"/></svg>`; }
 // buttons: [{ label, value, kind: 'primary' | 'danger' | '', left: true to push it to the left }]
 // Resolves with the clicked button's value; Esc or a click outside resolves with null.
 let askOpen = null;
-function ask({ title, message = '', items = null, tone = 'warn', buttons }) {
+// input: { label, value, placeholder } adds a text field; the primary button then resolves with what was typed.
+function ask({ title, message = '', items = null, tone = 'warn', buttons, input = null }) {
   askOpen?.(null);
   return new Promise(resolve => {
     const wrap = document.createElement('div'); wrap.className = 'askwrap';
@@ -67,19 +68,26 @@ function ask({ title, message = '', items = null, tone = 'warn', buttons }) {
     const h = document.createElement('h3'); h.textContent = title; body.append(h);
     if (message) { const p = document.createElement('p'); p.textContent = message; body.append(p); }
     if (items?.length) { const ul = document.createElement('ul'); for (const t of items) { const li = document.createElement('li'); li.innerHTML = icon('doc'); li.append(t); ul.append(li); } body.append(ul); }
+    let field = null;
+    if (input) {
+      const l = document.createElement('label'); l.className = 'askfield'; l.textContent = input.label;
+      field = document.createElement('input'); field.className = 'input'; field.maxLength = 60; field.spellcheck = false; field.autocomplete = 'off'; field.value = input.value || ''; field.placeholder = input.placeholder || '';
+      l.append(field); body.append(l);
+    }
     const row = document.createElement('div'); row.className = 'askbtns';
     let primary = null;
     const done = v => { askOpen = null; document.removeEventListener('keydown', onKey, true); wrap.classList.remove('show'); setTimeout(() => wrap.remove(), 140); resolve(v); };
     for (const b of buttons) {
       const el = document.createElement('button'); el.className = 'btn' + (b.kind ? ' ' + b.kind : '') + (b.left ? ' left' : ''); el.textContent = b.label;
-      el.onclick = () => done(b.value); row.append(el);
+      el.onclick = () => done(field && b.kind === 'primary' ? field.value.trim() : b.value); row.append(el);
       if (b.kind === 'primary') primary = el;
     }
+    if (field && primary) { const ok = () => { primary.disabled = !field.value.trim(); }; field.oninput = ok; ok(); }
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
       else if (e.key === 'Enter' && primary && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); primary.click(); }
       else if (e.key === 'Tab') {                                 // keep focus inside the dialog
-        const f = [...row.querySelectorAll('button')], i = f.indexOf(document.activeElement);
+        const f = [...card.querySelectorAll('input, button:not(:disabled)')], i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
       }
     };
@@ -87,7 +95,7 @@ function ask({ title, message = '', items = null, tone = 'warn', buttons }) {
     wrap.addEventListener('pointerdown', e => { if (e.target === wrap) done(null); });
     card.append(ic, body, row); wrap.append(card); document.body.append(wrap);
     askOpen = done;
-    requestAnimationFrame(() => { wrap.classList.add('show'); (primary || row.lastChild).focus(); });
+    requestAnimationFrame(() => { wrap.classList.add('show'); (field || primary || row.lastChild).focus(); field?.select(); });
   });
 }
 let toastTimer;
@@ -174,17 +182,49 @@ const QUICK_TOOLS = ['sign', 'merge', 'split', 'compress', 'pdf2word', 'word2pdf
 // Home's sheet of paper: the user's newest signature (or their name in the chosen signature font) on the line, with today's date.
 // The signature is written in once, when the window first shows Home.
 let sheetWritten = false;
+// A signature without the empty space around it, and where its baseline is (0–1 from the top): the lowest row that is
+// still as busy as the letters themselves, so a tail from a g or y doesn't count.
+const inkCache = new Map();
+function sigInk(sig) {
+  if (!inkCache.has(sig.src)) inkCache.set(sig.src, (async () => {
+    const whole = { src: sig.src, ratio: sig.ratio || 3, base: 1 };
+    try {
+      const im = new Image(); im.src = sig.src; await im.decode();
+      const k = Math.min(1, 900 / im.naturalWidth), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, c.width, c.height);
+      const d = g.getImageData(0, 0, c.width, c.height).data, rows = new Array(c.height).fill(0);
+      let x0 = c.width, x1 = -1, y0 = c.height, y1 = -1;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4;
+        if (d[i + 3] < 40 || d[i] + d[i + 1] + d[i + 2] > 690) continue;
+        rows[y]++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      if (x1 < 0) return whole;
+      const w = x1 - x0 + 1, h = y1 - y0 + 1, busy = [...rows].sort((p, q) => q - p).slice(0, Math.max(1, Math.round(h * .3))).reduce((p, q, _, l) => p + q / l.length, 0);
+      let base = y1; while (base > y0 + h * .55 && rows[base] < busy * .5) base--;
+      const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, w, h);
+      return { src: o.toDataURL(), ratio: w / h, base: (base - y0 + 1) / h };
+    } catch { return whole; }
+  })());
+  return inkCache.get(sig.src);
+}
 function drawSheet() {
   const box = $('.sheetsig'); if (!box) return;
   const sig = loadLib()[0], name = Fill.values().name;
   box.innerHTML = '';
-  if (sig) box.append(Object.assign(new Image(), { src: sig.src, alt: 'Your signature' }));
+  $('.sheet').classList.toggle('unsigned', !sig);
+  if (sig) sigInk(sig).then(k => {
+    if (!box.isConnected || loadLib()[0]?.src !== sig.src) return;
+    // as large as the space allows, resting on the line; what hangs below (g, y) crosses it, as on paper
+    const h = Math.min(box.clientWidth / k.ratio, 84 / k.base, 16 / Math.max(.01, 1 - k.base)), img = Object.assign(new Image(), { src: k.src, alt: 'Your signature' });
+    img.style.height = h + 'px'; img.style.bottom = -h * (1 - k.base) + 'px'; box.replaceChildren(img);
+  });
   else if (name) {
     const f = store.get('font', 'Great Vibes'), s = document.createElement('span'); s.textContent = fixText(name, f); s.style.fontFamily = `"${f}"`; box.append(s);
     document.fonts.load(`46px "${f}"`, name).then(() => { const k = (box.clientWidth - 16) / (s.offsetWidth - 16); if (k < 1) s.style.fontSize = Math.floor(46 * k) + 'px'; });
   }
   $('.sheetdate').textContent = formatDate(Date.now(), dateFormat());
-  $('.sheetcap.a').textContent = sig ? 'Your signature' : 'Add your signature';
+  $('.sheetcap.a').textContent = sig ? name || 'Signature' : 'Add your signature';
   if (!sheetWritten && (sig || name)) { sheetWritten = true; box.classList.add('write'); }
 }
 const esc = s => String(s).replace(/[<&>"]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -202,8 +242,9 @@ function buildLibrary(body, v) {
           <div class="deskact"><button class="btn primary" data-act="open">${icon('open')}<span>Open file</span></button><kbd>${isMac ? '⌘O' : 'Ctrl+O'}</kbd></div>
         </div>
         <div class="sheetwrap"><button class="sheet" data-act="sheet" title="My Signatures">
-          <span class="sheetsig"></span><i class="sheetline a"></i><span class="sheetcap a"></span>
-          <span class="sheetdate"></span><i class="sheetline b"></i><span class="sheetcap b">Date</span>
+          <span class="sheettext">I have read this document and agree to its terms.</span>
+          <span class="sheetsig"></span><span class="sheetcap a"></span>
+          <span class="sheetdate"></span><span class="sheetcap b">Date</span>
         </button></div>
       </section>
       <section class="quick">
@@ -317,7 +358,7 @@ async function fillLibrary() {
       $('.fsub', el).textContent = sub;
     }
     el.tabIndex = 0;
-    if (r.thumb) $('img', el).src = r.thumb;
+    if (r.thumb) { const im = $('img', el); im.onload = () => im.classList.toggle('wide', im.naturalWidth > im.naturalHeight); im.src = r.thumb; }
     $('.fname', el).textContent = r.name.replace(/\.pdf$/i, '');
     $('[data-a="star"]', el).onclick = async e => { e.stopPropagation(); await api.update(r.path, { starred: !r.starred }); fillLibrary(); };
     $('[data-a="remove"]', el).onclick = async e => { e.stopPropagation(); await api.remove(r.path); fillLibrary(); };
@@ -334,10 +375,10 @@ function drawSignaturesView(body, lib) {
   const grid = document.createElement('div'); grid.className = 'siggrid';
   lib.forEach((s, i) => {
     const c = document.createElement('div'); c.className = 'sigcard';
-    c.innerHTML = `<img alt="signature"><button class="iconbtn" title="Delete signature">${icon('trash')}</button>`;
-    $('img', c).src = s.src;
+    c.innerHTML = `<span class="sigrest"><img alt="signature"></span><button class="iconbtn" title="Delete signature">${icon('trash')}</button>`;
+    sigInk(s).then(k => { const im = $('img', c), h = Math.min(180 / k.ratio, 62 / k.base); im.src = k.src; im.style.height = h + 'px'; im.style.bottom = -h * (1 - k.base) + 'px'; });
     $('button', c).onclick = async () => {
-      const ok = await ask({ tone: 'danger', title: 'Delete this signature?', message: 'It will be removed from this computer. Documents you already signed are not affected.',
+      const ok = await ask({ tone: 'danger', title: 'Delete this signature?', message: 'It will be removed from this computer. Documents you already signed are not affected.' + (Layouts.uses(s.src) ? ' Saved layouts that use it will leave it out.' : ''),
         buttons: [{ label: 'Cancel', value: false }, { label: 'Delete', value: true, kind: 'primary' }] });
       if (ok) { lib.splice(i, 1); saveLib(lib); refreshHome(); }
     };
@@ -347,7 +388,7 @@ function drawSignaturesView(body, lib) {
   add.innerHTML = `${icon('plus')}Add signature`;
   add.onclick = () => openModal(null);
   grid.append(add);
-  body.innerHTML = `<p class="muted" style="margin:0 0 8px">Signatures are stored only on this computer. Use them from the “Sign” button when a document is open.</p>`;
+  body.innerHTML = `<p class="muted" style="margin:0 0 8px">Signatures are stored only on this computer. Use them from the “Sign” button when a document is open. The first one is shown on Home.</p>`;
   body.append(grid);
 }
 
@@ -424,7 +465,7 @@ async function closeTab(t, force = false) {
     if (visible) leaveDocument(); else stashActive();
     state.doc = null; activeTab = null;
   }
-  t.doc?.destroy();
+  t.doc?.destroy(); Recovery.drop(t);
   tabs.splice(idx, 1);
   updateDirty();
   if (visible) {
@@ -525,7 +566,11 @@ async function openBrowserFile(file) {
 async function openDocument(f) {
   if (!f) return;
   if (f.error) { toast('The file is no longer in that location.', true); refreshHome(); return; }
-  const already = f.path && tabs.find(t => t.path === f.path);
+  let already = f.path && tabs.find(t => t.path === f.path);
+  if (already && f.restored) {                          // restored after a crash while the original is open too
+    if (tabDirty(already)) f.path = null; else await closeTab(already, true);
+    already = null;
+  }
   if (already) {                                        // already open → just switch to its tab
     await activateTab(already);
     if (state.pendingTool) { const tool = state.pendingTool; state.pendingTool = null; Tools.run(tool); }
@@ -1294,6 +1339,7 @@ function removeItem(id, before = snap().filter(i => !i.fresh)) {
 
 /* ================= placing ================= */
 const ghost = $('#ghost');
+const placedW = (p, pg) => Math.min(p.w || sigW(), pg.w * 0.36);      // width of a placed signature, in points
 function startPlacing(p) {
   if (!state.doc) return;
   if (state.encrypted) { toast('This document has security restrictions and can’t be modified.', true); return; }
@@ -1306,7 +1352,7 @@ function startPlacing(p) {
   ghost.innerHTML = '';
   if (typing) { Annot.setTool(null); Annot.setEdit(false, true); state.pending = p; viewer.classList.add('placing'); $('#hint').classList.add('show'); return; }
   if (p.type === 'image') {
-    const w = (p.w || sigW()) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
+    const w = placedW(p, state.pages[currentPageIndex()]) * state.scale; ghost.style.width = w + 'px'; ghost.style.height = w / p.ratio + 'px';
     const img = new Image(); img.src = p.src; ghost.append(img);
   } else {
     ghost.style.width = ghost.style.height = 'auto';
@@ -1315,13 +1361,13 @@ function startPlacing(p) {
   viewer.classList.add('placing'); $('#hint').classList.add('show');
 }
 function stopPlacing() {
-  state.pending = null; ghost.style.display = 'none';
+  state.pending = null; ghost.style.display = 'none'; ghost.classList.remove('off');
   viewer.classList.remove('placing', 'typing'); $('#textBtn').classList.remove('on'); $('#hint').classList.remove('show');
 }
 document.addEventListener('pointermove', e => {
   if (!state.pending || state.pending.type === 'typing') return;
   const over = e.target.closest?.('.layer');
-  ghost.style.display = over ? 'block' : 'none';
+  ghost.style.display = over || state.pending.drag ? 'block' : 'none'; ghost.classList.toggle('off', !over);
   const w = ghost.offsetWidth, h = ghost.offsetHeight;
   const tx = state.pending.type === 'image' ? e.clientX - w / 2 : e.clientX;
   const ty = state.pending.type === 'image' ? e.clientY - h / 2 : e.clientY - h / 2;
@@ -1337,12 +1383,16 @@ function onLayerClick(e) {
     if (!had) newText(pageIdx, (e.clientX - b.left) / state.scale, (e.clientY - b.top) / state.scale);
     return;
   }
-  const r = e.currentTarget.getBoundingClientRect();
-  const px = (e.clientX - r.left) / state.scale, py = (e.clientY - r.top) / state.scale;
+  placePending(e.currentTarget, e.clientX, e.clientY);
+}
+// puts what is being placed on the page, at a point on screen
+function placePending(layer, x, y) {
+  const r = layer.getBoundingClientRect(), pageIdx = +layer.dataset.page;
+  const px = (x - r.left) / state.scale, py = (y - r.top) / state.scale;
   const pg = state.pages[pageIdx], p = state.pending, before = snap();
   let it;
   if (p.type === 'image') {
-    const w = Math.min(p.w || sigW(), pg.w * 0.36), h = w / p.ratio;
+    const w = placedW(p, pg), h = w / p.ratio;
     it = { id: ++uid, page: pageIdx, type: 'image', src: p.src, w, h, x: px - w / 2, y: py - h / 2 };
   } else {
     const fs = suggestFontSize(pageIdx, py);
@@ -1355,6 +1405,49 @@ function onLayerClick(e) {
   positionItems(); commit(before);
 }
 
+// A saved signature or initials: drag it from the menu to its place on the page, or click it and then click the page.
+function sigButton(b, s, w) {
+  const img = new Image(); img.src = s.src; img.alt = w ? 'initials' : 'signature'; img.draggable = false; b.append(img);
+  b.title = 'Drag it onto the page, or click it and then click the page';
+  const what = () => ({ type: 'image', src: s.src, ratio: s.ratio, ...(w ? { w } : {}) });
+  b.onclick = () => startPlacing(what());
+  b.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    const sx = e.clientX, sy = e.clientY, off = new AbortController(), opt = { signal: off.signal, capture: true };
+    let p = null, at = [sx, sy], raf = 0;
+    if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);       // touch: the page under the finger gets the moves
+    const end = () => { off.abort(); cancelAnimationFrame(raf); document.body.classList.remove('sigdrag'); };
+    const layerAt = () => document.elementFromPoint(...at)?.closest('#viewer .layer');
+    // near the top or bottom edge the document scrolls, to reach other pages
+    const scroll = () => {
+      const r = viewer.getBoundingClientRect(), edge = 56, [x, y] = at;
+      if (x > r.left && x < r.right && y > r.top) {
+        const d = y < r.top + edge ? y - r.top - edge : y > r.bottom - edge ? Math.min(edge, y - r.bottom + edge) : 0;
+        if (d) viewer.scrollTop += d / 4;
+      }
+      raf = requestAnimationFrame(scroll);
+    };
+    addEventListener('pointermove', ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      at = [ev.clientX, ev.clientY];
+      if (p) { if (state.pending !== p) end(); return; }                               // cancelled with Esc
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      p = { ...what(), drag: true }; startPlacing(p);
+      if (state.pending !== p) return end();                                           // the document can't be changed
+      $('#hint').innerHTML = 'Drop it where you want it. Press <b>Esc</b> to cancel';
+      document.body.classList.add('sigdrag'); raf = requestAnimationFrame(scroll);
+    }, opt);
+    addEventListener('pointerup', ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      at = [ev.clientX, ev.clientY]; end();
+      if (!p || state.pending !== p) return;
+      const layer = layerAt();
+      if (layer) placePending(layer, ...at); else stopPlacing();                       // dropped outside the page: nothing is added
+    }, opt);
+    addEventListener('pointercancel', () => { end(); if (p && state.pending === p) stopPlacing(); }, opt);
+  });
+}
+
 /* ================= signature library + popover ================= */
 const loadLib = () => store.get('semnaturi', []);
 const saveLib = l => store.set('semnaturi', l);
@@ -1365,27 +1458,25 @@ function openPop() {
   const pop = $('#sigPop'), lib = loadLib();
   pop.innerHTML = lib.length ? '' : '<div class="none">You don’t have any saved signatures yet.</div>';
   lib.forEach(s => {
-    const b = document.createElement('button'); b.className = 'sig'; b.title = 'Place on the document';
-    const img = new Image(); img.src = s.src; img.alt = 'signature'; b.append(img);
-    b.onclick = () => startPlacing({ type: 'image', src: s.src, ratio: s.ratio });
+    const b = document.createElement('button'); b.className = 'sig'; sigButton(b, s);
     pop.append(b);
   });
   const add = document.createElement('button'); add.className = 'btn addsig'; add.innerHTML = icon('plus') + 'Add signature';
   add.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig })); };
+  if (lib.length) { const tip = document.createElement('div'); tip.className = 'poptip'; tip.textContent = 'Drag a signature onto the page'; pop.prepend(tip); }
   pop.append(add);
   // initials: a smaller mark for "Initial here" boxes
   const ih = document.createElement('div'); ih.className = 'pophead'; ih.textContent = 'Initials'; pop.append(ih);
   const irow = document.createElement('div'); irow.className = 'initrow';
   for (const s of loadInitials()) {
-    const b = document.createElement('button'); b.className = 'sig ini'; b.title = 'Place your initials';
-    const img = new Image(); img.src = s.src; img.alt = 'initials'; b.append(img);
-    b.onclick = () => startPlacing({ type: 'image', src: s.src, ratio: s.ratio, w: INI_W });
+    const b = document.createElement('button'); b.className = 'sig ini'; sigButton(b, s, INI_W);
     irow.append(b);
   }
   const addI = document.createElement('button'); addI.className = 'btn small ghost'; addI.innerHTML = icon('plus') + (loadInitials().length ? '' : 'Add initials'); addI.title = 'Add initials';
   addI.onclick = () => { closePop(); openModal(sig => startPlacing({ type: 'image', ...sig, w: INI_W }), 'initials'); };
   irow.append(addI); pop.append(irow);
-  const r = $('#signBtn').getBoundingClientRect();
+  Layouts.section(pop);
+  const r = Toolbar.anchor($('#signBtn')).getBoundingClientRect();
   pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 6 + 'px'; pop.style.setProperty('--ox', r.width / 2 + 'px');
   pop.classList.add('show');
 }
@@ -1819,6 +1910,7 @@ document.addEventListener('keydown', e => {
     if ($('#modal').classList.contains('show')) return closeModal();
     if ($('#menu').classList.contains('show')) return Tools.closeMenu();
     if ($('#sigPop').classList.contains('show')) return closePop();
+    if (Toolbar.close()) return;
     if (state.pending) return stopPlacing();
     if (Annot.escape()) return;
     if (state.sel) return select(null);
@@ -1886,4 +1978,5 @@ function init() {               // called by tools.js once everything is loaded
   }
   drawColors();
   setView(Fill.needsName() ? 'profile' : 'recent');
+  Recovery.offer();
 }
